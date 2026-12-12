@@ -1,13 +1,23 @@
 """
-Main CLI orchestration for CandleSetupBacktester ("Setup + Momentum Filter | Dhamnix").
+Main entrypoint for CandleSetupBacktester ("Setup + Momentum Filter | Dhamnix").
+
+Default behavior:
+    Starts the lightweight FastAPI web server and automatically opens the
+    HTML/CSS/JS Web GUI in your default browser (`http://127.0.0.1:8000`).
+
+CLI batch mode:
+    python main.py --cli --days 365
 """
 
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
+import threading
+import webbrowser
 
 import pandas as pd
+import uvicorn
 
 from backtester import (
     BacktestConfig,
@@ -221,13 +231,34 @@ def run_pipeline(
     )
 
 
+def launch_web_ui(host: str = "127.0.0.1", port: int = 8000, open_browser: bool = True) -> None:
+    """Start the FastAPI web server and automatically open the HTML UI in the browser."""
+    url = f"http://{host}:{port}"
+    print(f"Starting CandleSetupBacktester Web UI at {url} ...")
+    if open_browser:
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    uvicorn.run("server:app", host=host, port=port, reload=False)
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="CandleSetupBacktester — Pending-Trigger Backtester, MFE Optimizer & ML"
+        description="CandleSetupBacktester — Web UI Launcher & CLI Pipeline"
+    )
+    parser.add_argument(
+        "--cli",
+        action="store_true",
+        help="Run headless CLI backtest pipeline instead of launching the HTML Web UI",
+    )
+    parser.add_argument("--host", default="127.0.0.1", help="Web UI host")
+    parser.add_argument("--port", type=int, default=8000, help="Web UI port")
+    parser.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="Do not automatically open the browser when starting the Web UI",
     )
     parser.add_argument("--symbols", nargs="+", default=DEFAULT_SYMBOLS)
     parser.add_argument("--timeframes", nargs="+", default=DEFAULT_TIMEFRAMES)
-    parser.add_argument("--days", type=int, default=365, help="Historical days (365-730)")
+    parser.add_argument("--days", type=int, default=365, help="Historical days (7-365)")
     parser.add_argument(
         "--model",
         choices=["lightgbm", "random_forest"],
@@ -246,12 +277,19 @@ def parse_args() -> argparse.Namespace:
 
 if __name__ == "__main__":
     args = parse_args()
-    run_pipeline(
-        symbols=args.symbols,
-        timeframes=args.timeframes,
-        days=args.days,
-        model_type=args.model,
-        thresholds=tuple(args.thresholds),
-        force_refresh=args.refresh,
-        output_dir=args.output_dir,
-    )
+    if args.cli:
+        run_pipeline(
+            symbols=args.symbols,
+            timeframes=args.timeframes,
+            days=args.days,
+            model_type=args.model,
+            thresholds=tuple(args.thresholds),
+            force_refresh=args.refresh,
+            output_dir=args.output_dir,
+        )
+    else:
+        launch_web_ui(
+            host=args.host,
+            port=args.port,
+            open_browser=not args.no_browser,
+        )

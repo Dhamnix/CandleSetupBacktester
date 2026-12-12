@@ -34,12 +34,19 @@ pip install -r requirements.txt
 
 ## Usage
 
-### Lightweight HTML/CSS/JS Web GUI (FastAPI)
+### Lightweight HTML/CSS/JS Web GUI (FastAPI — Default)
+
+Running `main.py` automatically starts the FastAPI server and opens the HTML UI in your browser (`http://127.0.0.1:8000`):
+
+```powershell
+.\.venv\Scripts\python.exe main.py
+```
+
+Or launch `uvicorn` directly:
 
 ```powershell
 .\.venv\Scripts\uvicorn.exe server:app --host 127.0.0.1 --port 8000
 ```
-Then open `http://127.0.0.1:8000` in your browser.
 
 ### Interactive Web GUI (Streamlit)
 
@@ -48,9 +55,13 @@ Then open `http://127.0.0.1:8000` in your browser.
 streamlit run app.py
 ```
 
-### CLI Pipeline
+### CLI Pipeline (Headless)
 
-Run the full pipeline across default symbols (`BTC/USDT`, `ETH/USDT`, `XRP/USDT`, `BNB/USDT`, `SOL/USDT`, `DOGE/USDT`, `ADA/USDT`, `TRX/USDT`, `AVAX/USDT`, `LINK/USDT`) and timeframes (`1h`, `4h`):
+Run the headless CLI pipeline with `--cli`:
+
+```powershell
+.\.venv\Scripts\python.exe main.py --cli --days 365
+```
 
 ```powershell
 python main.py --candles 2500 --sl-mode candle_wick --model lightgbm
