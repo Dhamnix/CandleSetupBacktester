@@ -17,6 +17,7 @@ from backtester import (
     backtest_chart,
     evaluate_fixed_rr_on_trades,
 )
+from data_fetcher import parse_ohlcv_csv
 from indicators import tv_rma, tv_rsi
 from ml_pipeline import run_walk_forward_ml
 from optimizer import optimize_rr
@@ -172,6 +173,15 @@ class TestPendingBacktesterOptimizerML(unittest.TestCase):
             )
             self.assertTrue(dash.exists())
             self.assertIn("CandleSetupBacktester", dash.read_text(encoding="utf-8"))
+
+            csv_path = Path(tmpdir) / "SUI_USDT_1h.csv"
+            df.head(50).to_csv(csv_path, index=False)
+            (sym, tf), parsed_df = parse_ohlcv_csv(csv_path, csv_path.name)
+            self.assertEqual(sym, "SUI/USDT")
+            self.assertEqual(tf, "1h")
+            self.assertEqual(len(parsed_df), 50)
+
+        import app  # noqa: F401 - verify Streamlit GUI module imports cleanly
 
 
 if __name__ == "__main__":

@@ -1,30 +1,35 @@
 """
 Automatic historical OHLCV data downloader & local cache manager.
 Uses public ccxt endpoints (no API keys required) with automatic fallback
-between binance, bybit, and okx, plus custom CSV loading from data/custom/.
+between binance, bybit, and okx, plus custom CSV loading from data/custom/
+or uploaded file objects from the Streamlit GUI.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 import time
-from typing import Iterable
+from typing import IO, Iterable
 
 import ccxt
 import pandas as pd
 
 
-DEFAULT_SYMBOLS = [
+TOP_10_COINS = [
     "BTC/USDT",
     "ETH/USDT",
-    "SOL/USDT",
-    "BNB/USDT",
     "XRP/USDT",
+    "BNB/USDT",
+    "SOL/USDT",
     "DOGE/USDT",
+    "ADA/USDT",
+    "TRX/USDT",
     "AVAX/USDT",
     "LINK/USDT",
 ]
-DEFAULT_TIMEFRAMES = ["15m", "1h", "4h"]
+DEFAULT_SYMBOLS = TOP_10_COINS
+SUPPORTED_TIMEFRAMES = ["5m", "15m", "30m", "1h", "2h", "4h", "1d"]
+DEFAULT_TIMEFRAMES = ["1h", "4h"]
 DEFAULT_EXCHANGE_PRIORITY = ("binance", "bybit", "okx")
 
 TIMEFRAME_MS = {
@@ -40,6 +45,50 @@ TIMEFRAME_MS = {
     "12h": 43_200_000,
     "1d": 86_400_000,
 }
+
+
+def parse_ohlcv_csv(
+    source: str | Path | IO[bytes] | IO[str],
+    name: str,
+) -> tuple[tuple[str, str], pd.DataFrame]:
+    """
+    Parse an OHLCV CSV file path or uploaded file object into ((symbol, timeframe), df).
+    Expected columns: timestamp (or date/time), open, high, low, close, volume.
+    """
+    df = pd.read_csv(source)
+    cols_lower = {c.lower(): c for c in df.columns}
+    ts_col = (
+        cols_lower.get("timestamp")
+        or cols_lower.get("date")
+        or cols_lower.get("time")
+    )
+    if ts_col is None:
+        raise ValueError("Missing timestamp/date/time column")
+    rename_map = {ts_col: "timestamp"}
+    for req in ("open", "high", "low", "close", "volume"):
+        if req not in cols_lower:
+            raise ValueError(f"Missing column '{req}'")
+        rename_map[cols_lower[req]] = req
+
+    df = df.rename(columns=rename_map)[
+        ["timestamp", "open", "high", "low", "close", "volume"]
+    ].copy()
+    df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True)
+    df = df.sort_values("timestamp").reset_index(drop=True)
+
+    stem = Path(name).stem
+    stem_parts = stem.split("_")
+    if len(stem_parts) >= 3:
+        symbol = f"{stem_parts[0]}/{stem_parts[1]}"
+        timeframe = stem_parts[2]
+    elif len(stem_parts) == 2:
+        symbol = stem_parts[0]
+        timeframe = stem_parts[1]
+    else:
+        symbol = stem
+        timeframe = "custom"
+
+    return (symbol, timeframe), df
 
 
 class DataFetcher:
@@ -143,15 +192,21 @@ class DataFetcher:
         force_refresh: bool = False,
     ) -> pd.DataFrame:
         """
-        Load OHLCV data from local /data cache if available, otherwise download
-        using automatic exchange fallback (binance -> bybit -> okx).
+        Load OHLCV data from local /data cache if it covers the requested `days`
+        duration, otherwise download using automatic exchange fallback
+        (binance -> bybit -> okx).
         """
         cache_path = self._cache_path(symbol, timeframe)
         if cache_path.exists() and not force_refresh:
             df = pd.read_csv(cache_path)
             df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True)
-            if len(df) > 100:
-                return df
+            if len(df) > 50:
+                span_sec = (
+                    df["timestamp"].max() - df["timestamp"].min()
+                ).total_seconds()
+                if span_sec >= 0.85 * days * 86_400:
+                    cutoff = df["timestamp"].max() - pd.Timedelta(days=days)
+                    return df[df["timestamp"] >= cutoff].reset_index(drop=True)
 
         last_err: Exception | None = None
         for exchange_id in self.exchange_priority:
@@ -175,50 +230,19 @@ class DataFetcher:
         )
 
     def load_custom_csvs(self) -> dict[tuple[str, str], pd.DataFrame]:
-        """
-        Load any user-supplied CSV files placed in data/custom/.
-        Expected columns: timestamp (or date/time), open, high, low, close, volume.
-        """
+        """Load any user-supplied CSV files placed in data/custom/."""
         custom_charts: dict[tuple[str, str], pd.DataFrame] = {}
         for csv_path in sorted(self.custom_dir.glob("*.csv")):
             try:
-                df = pd.read_csv(csv_path)
-                cols_lower = {c.lower(): c for c in df.columns}
-                ts_col = (
-                    cols_lower.get("timestamp")
-                    or cols_lower.get("date")
-                    or cols_lower.get("time")
-                )
-                if ts_col is None:
-                    raise ValueError("Missing timestamp/date/time column")
-                rename_map = {ts_col: "timestamp"}
-                for req in ("open", "high", "low", "close", "volume"):
-                    if req not in cols_lower:
-                        raise ValueError(f"Missing column '{req}'")
-                    rename_map[cols_lower[req]] = req
-                df = df.rename(columns=rename_map)[
-                    ["timestamp", "open", "high", "low", "close", "volume"]
-                ].copy()
-                df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True)
-                df = df.sort_values("timestamp").reset_index(drop=True)
-
-                stem_parts = csv_path.stem.split("_")
-                if len(stem_parts) >= 3:
-                    symbol = f"{stem_parts[0]}/{stem_parts[1]}"
-                    timeframe = stem_parts[2]
-                elif len(stem_parts) == 2:
-                    symbol = stem_parts[0]
-                    timeframe = stem_parts[1]
-                else:
-                    symbol = csv_path.stem
-                    timeframe = "custom"
-
-                custom_charts[(symbol, timeframe)] = df
+                key, df = parse_ohlcv_csv(csv_path, csv_path.name)
+                custom_charts[key] = df
                 print(
-                    f"[DataFetcher] Loaded custom CSV {csv_path.name} -> {symbol} ({timeframe}): {len(df)} candles"
+                    f"[DataFetcher] Loaded custom CSV {csv_path.name} -> {key[0]} ({key[1]}): {len(df)} candles"
                 )
             except Exception as exc:
-                print(f"[DataFetcher] Warning: skipped custom CSV {csv_path.name}: {exc}")
+                print(
+                    f"[DataFetcher] Warning: skipped custom CSV {csv_path.name}: {exc}"
+                )
         return custom_charts
 
     def load_all_charts(

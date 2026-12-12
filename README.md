@@ -34,7 +34,16 @@ pip install -r requirements.txt
 
 ## Usage
 
-Run the full pipeline across default symbols (`BTC/USDT`, `ETH/USDT`, `SOL/USDT`, `BNB/USDT`, `XRP/USDT`) and timeframes (`15m`, `1h`, `4h`):
+### Interactive Web GUI (Streamlit)
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+streamlit run app.py
+```
+
+### CLI Pipeline
+
+Run the full pipeline across default symbols (`BTC/USDT`, `ETH/USDT`, `XRP/USDT`, `BNB/USDT`, `SOL/USDT`, `DOGE/USDT`, `ADA/USDT`, `TRX/USDT`, `AVAX/USDT`, `LINK/USDT`) and timeframes (`1h`, `4h`):
 
 ```powershell
 python main.py --candles 2500 --sl-mode candle_wick --model lightgbm
