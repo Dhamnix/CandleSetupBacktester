@@ -10,12 +10,14 @@ __pycache__/
 *.egg-info/
 
 # Cached market data
+data/
 data_cache/
 
 # Generated backtest outputs
 trades_report.csv
 rr_optimization.csv
 equity_curves.png
+dashboard.html
 
 # IDE / OS
 .vscode/

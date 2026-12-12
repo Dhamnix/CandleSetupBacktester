@@ -1,16 +1,16 @@
 """
-Realistic, zero-lookahead backtest engine for the Setup + Momentum Filter strategy.
+Realistic pending-order (trigger) backtest engine that computes exact
+Max R:R (Maximum Favorable Excursion) and fixed-R:R outcomes with fees.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal
 
 import numpy as np
 import pandas as pd
 
-from indicators import SETUP_CATEGORIES
+from strategy import SETUP_CATEGORIES
 
 
 ML_FEATURE_COLUMNS = [
@@ -23,15 +23,16 @@ ML_FEATURE_COLUMNS = [
     "rsi_flag",
     "vol_up",
     "ma_vol_up",
-    # Candle & volume ratios
+    # Candle geometry & setup risk
     "lower_wick_body_ratio",
     "upper_wick_body_ratio",
     "body_atr_ratio",
+    "setup_risk_atr",
     "vol_ma_ratio",
     # SMA7 slope & wick position
     "sma7_slope_norm",
     "sma7_wick_pos",
-    # Market context
+    # Market regime
     "rsi",
     "adx",
     "dist_ema50_atr",
@@ -42,33 +43,55 @@ ML_FEATURE_COLUMNS = [
 
 @dataclass
 class BacktestConfig:
-    """Configuration for trade execution, risk, and costs."""
+    """Configuration for pending-order execution, fees, and portfolio sizing."""
 
-    sl_mode: Literal["candle_wick", "atr"] = "candle_wick"
-    sl_atr_buffer: float = 0.25
-    sl_atr_mult: float = 1.5
-    rr_ratio: float | dict[str, float] = 2.0
-    sl_buffer_by_setup: dict[str, float] | None = None
-    fee_rate: float = 0.0005  # 0.05% taker fee per side
-    slippage_rate: float = 0.0002  # 0.02% slippage per side
-    risk_per_trade: float = 0.01  # 1% of equity risked per trade
+    max_trigger_wait_bars: int = 3
+    fee_rate: float = 0.0005  # 0.05% per side
+    risk_per_trade: float = 0.01  # 1% equity risk per trade
     initial_capital: float = 10_000.0
     allow_overlapping: bool = False
     setup_filter: set[str] | None = field(default=None)
 
 
-def _get_rr_for_setup(config: BacktestConfig, setup_type: str) -> float:
-    if isinstance(config.rr_ratio, dict):
-        return float(config.rr_ratio.get(setup_type, 2.0))
-    return float(config.rr_ratio)
+def evaluate_fixed_rr_on_trades(
+    active_trades: pd.DataFrame,
+    target_rr: float | dict[str, float],
+    fee_rate: float = 0.0005,
+) -> pd.DataFrame:
+    """
+    Given active trades with computed `max_rr`, evaluate fixed Take-Profit
+    target(s) `target_rr` including trading fees on both sides.
+    """
+    if active_trades.empty:
+        return active_trades.copy()
 
+    df = active_trades.copy()
+    if isinstance(target_rr, dict):
+        rr_arr = df["setup_type"].map(lambda s: float(target_rr.get(s, 2.0))).to_numpy(
+            dtype=np.float64
+        )
+    else:
+        rr_arr = np.full(len(df), float(target_rr), dtype=np.float64)
 
-def _get_sl_param_for_setup(config: BacktestConfig, setup_type: str) -> float:
-    if config.sl_buffer_by_setup is not None and setup_type in config.sl_buffer_by_setup:
-        return float(config.sl_buffer_by_setup[setup_type])
-    if config.sl_mode == "candle_wick":
-        return float(config.sl_atr_buffer)
-    return float(config.sl_atr_mult)
+    max_rr = df["max_rr"].to_numpy(dtype=np.float64)
+    entry_p = df["entry_price"].to_numpy(dtype=np.float64)
+    sl_p = df["sl_price"].to_numpy(dtype=np.float64)
+    one_r = df["one_r"].to_numpy(dtype=np.float64)
+    direction = df["direction"].to_numpy(dtype=np.int64)
+
+    is_win = max_rr >= rr_arr
+    tp_p = np.where(direction == 1, entry_p + rr_arr * one_r, entry_p - rr_arr * one_r)
+    exit_p = np.where(is_win, tp_p, sl_p)
+    fee_r = ((entry_p + np.maximum(exit_p, 0.0)) * fee_rate) / one_r
+    net_r = np.where(is_win, rr_arr - fee_r, -1.0 - fee_r)
+
+    df["rr_target"] = rr_arr
+    df["tp_price"] = tp_p
+    df["exit_price"] = exit_p
+    df["outcome"] = np.where(is_win, "win", "loss")
+    df["target"] = is_win.astype(np.int64)
+    df["net_r"] = net_r
+    return df
 
 
 def backtest_chart(
@@ -76,21 +99,25 @@ def backtest_chart(
     symbol: str,
     timeframe: str,
     config: BacktestConfig,
-) -> pd.DataFrame:
+) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
-    Run backtest on a single (symbol, timeframe) DataFrame that already has
-    indicators, setup signals, and ML features computed.
+    Run pending-order backtest on a single enriched (symbol, timeframe) DataFrame.
+
+    Returns:
+      1. active_trades_df: All triggered & resolved active trades with `max_rr` (MFE).
+      2. setups_summary_df: All detected setups with status ('active', 'invalidated', 'expired').
     """
     n = len(df)
     if n < 3:
-        return pd.DataFrame()
+        return pd.DataFrame(), pd.DataFrame()
 
-    opens = df["open"].to_numpy(dtype=np.float64)
     highs = df["high"].to_numpy(dtype=np.float64)
     lows = df["low"].to_numpy(dtype=np.float64)
     atrs = df["atr"].to_numpy(dtype=np.float64)
     setup_types = df["setup_type"].to_numpy()
     directions = df["direction"].to_numpy(dtype=np.int64)
+    trigger_prices = df["trigger_price"].to_numpy(dtype=np.float64)
+    sl_prices = df["sl_price"].to_numpy(dtype=np.float64)
     timestamps = pd.to_datetime(df["timestamp"], utc=True).to_numpy()
 
     # Pre-extract ML feature arrays
@@ -102,6 +129,7 @@ def backtest_chart(
     lw_body_arr = df["lower_wick_body_ratio"].to_numpy(dtype=np.float64)
     uw_body_arr = df["upper_wick_body_ratio"].to_numpy(dtype=np.float64)
     body_atr_arr = df["body_atr_ratio"].to_numpy(dtype=np.float64)
+    setup_risk_atr_arr = df["setup_risk_atr"].to_numpy(dtype=np.float64)
     vol_ma_ratio_arr = df["vol_ma_ratio"].to_numpy(dtype=np.float64)
     sma_slope_arr = df["sma7_slope_norm"].to_numpy(dtype=np.float64)
     sma_wick_pos_arr = df["sma7_wick_pos"].to_numpy(dtype=np.float64)
@@ -109,7 +137,8 @@ def backtest_chart(
     dist_ema200_arr = df["dist_ema200_atr"].to_numpy(dtype=np.float64)
     hour_arr = df["hour_of_day"].to_numpy(dtype=np.int64)
 
-    trades: list[dict] = []
+    active_trades: list[dict] = []
+    setup_records: list[dict] = []
     next_allowed_idx = 0
 
     for i in range(n - 1):
@@ -123,105 +152,112 @@ def backtest_chart(
             continue
 
         atr_val = atrs[i]
-        if np.isnan(atr_val) or atr_val <= 0.0:
+        entry_price = trigger_prices[i]
+        sl_price = sl_prices[i]
+        if (
+            np.isnan(atr_val)
+            or atr_val <= 0.0
+            or np.isnan(entry_price)
+            or np.isnan(sl_price)
+        ):
             continue
 
         direction = int(directions[i])
-        rr = _get_rr_for_setup(config, setup_type)
-        sl_param = _get_sl_param_for_setup(config, setup_type)
+        one_r = abs(entry_price - sl_price)
+        if one_r <= 0.0:
+            continue
 
-        raw_entry = opens[i + 1]
-        if direction == 1:
-            entry_price = raw_entry * (1.0 + config.slippage_rate)
-            if config.sl_mode == "candle_wick":
-                sl_price = lows[i] - sl_param * atr_val
-            else:
-                sl_price = entry_price - sl_param * atr_val
-            risk_distance = entry_price - sl_price
-            if risk_distance <= 0.0:
-                continue
-            tp_price = entry_price + rr * risk_distance
-        else:
-            entry_price = raw_entry * (1.0 - config.slippage_rate)
-            if config.sl_mode == "candle_wick":
-                sl_price = highs[i] + sl_param * atr_val
-            else:
-                sl_price = entry_price + sl_param * atr_val
-            risk_distance = sl_price - entry_price
-            if risk_distance <= 0.0:
-                continue
-            tp_price = entry_price - rr * risk_distance
+        # --- Phase 1: Pending Order Activation / Invalidation / Expiry ---
+        max_wait = min(n - 1, i + config.max_trigger_wait_bars)
+        status = "expired"
+        trigger_idx = -1
+        stopped_on_trigger_bar = False
 
-        # Scan future candles conservatively: if both SL and TP breached on same bar, SL wins
-        outcome = None
-        exit_price = np.nan
-        exit_idx = -1
-
-        for j in range(i + 1, n):
+        for j in range(i + 1, max_wait + 1):
             if direction == 1:
+                hit_trig = highs[j] >= entry_price
                 hit_sl = lows[j] <= sl_price
-                hit_tp = highs[j] >= tp_price
-                if hit_sl:
-                    outcome = "loss"
-                    exit_price = sl_price * (1.0 - config.slippage_rate)
-                    exit_idx = j
-                    break
-                if hit_tp:
-                    outcome = "win"
-                    exit_price = tp_price * (1.0 - config.slippage_rate)
-                    exit_idx = j
-                    break
             else:
+                hit_trig = lows[j] <= entry_price
                 hit_sl = highs[j] >= sl_price
-                hit_tp = lows[j] <= tp_price
-                if hit_sl:
-                    outcome = "loss"
-                    exit_price = sl_price * (1.0 + config.slippage_rate)
-                    exit_idx = j
-                    break
-                if hit_tp:
-                    outcome = "win"
-                    exit_price = tp_price * (1.0 + config.slippage_rate)
-                    exit_idx = j
-                    break
 
-        if outcome is None:
+            if hit_sl and not hit_trig:
+                status = "invalidated"
+                break
+            if hit_trig and hit_sl:
+                # Conservative: single candle crosses both entry and SL -> triggered & stopped out
+                status = "active"
+                trigger_idx = j
+                stopped_on_trigger_bar = True
+                break
+            if hit_trig:
+                status = "active"
+                trigger_idx = j
+                break
+
+        setup_records.append(
+            {
+                "symbol": symbol,
+                "timeframe": timeframe,
+                "setup_type": setup_type,
+                "signal_time": timestamps[i],
+                "status": status,
+            }
+        )
+
+        if status != "active":
+            continue
+
+        # --- Phase 2: Track Max R:R (MFE) strictly before SL is touched ---
+        if stopped_on_trigger_bar:
+            max_rr = 0.0
+            exit_idx = trigger_idx
+            resolved = True
+        else:
+            if direction == 1:
+                max_rr = max(0.0, (highs[trigger_idx] - entry_price) / one_r)
+            else:
+                max_rr = max(0.0, (entry_price - lows[trigger_idx]) / one_r)
+
+            exit_idx = n - 1
+            resolved = False
+            for k in range(trigger_idx + 1, n):
+                if direction == 1:
+                    if lows[k] <= sl_price:
+                        # Conservative: do not count high[k] on SL bar toward max_rr
+                        exit_idx = k
+                        resolved = True
+                        break
+                    max_rr = max(max_rr, (highs[k] - entry_price) / one_r)
+                else:
+                    if highs[k] >= sl_price:
+                        exit_idx = k
+                        resolved = True
+                        break
+                    max_rr = max(max_rr, (entry_price - lows[k]) / one_r)
+
+        if not resolved:
             continue
 
         if not config.allow_overlapping:
             next_allowed_idx = exit_idx + 1
 
-        # Unit-risk R calculation (independent of account equity compounding)
-        # qty per $1 risk = 1.0 / risk_distance
-        if direction == 1:
-            gross_r = (exit_price - entry_price) / risk_distance
-        else:
-            gross_r = (entry_price - exit_price) / risk_distance
-
-        fee_r = ((entry_price + exit_price) * config.fee_rate) / risk_distance
-        net_r = gross_r - fee_r
-
-        trades.append(
+        active_trades.append(
             {
                 "symbol": symbol,
                 "timeframe": timeframe,
                 "setup_type": setup_type,
                 "direction": direction,
                 "signal_time": timestamps[i],
-                "entry_time": timestamps[i + 1],
+                "entry_time": timestamps[trigger_idx],
                 "exit_time": timestamps[exit_idx],
-                "bars_held": exit_idx - (i + 1) + 1,
+                "bars_to_fill": trigger_idx - i,
+                "bars_to_sl": exit_idx - trigger_idx + 1,
                 "entry_price": entry_price,
                 "sl_price": sl_price,
-                "tp_price": tp_price,
-                "exit_price": exit_price,
-                "rr_target": rr,
-                "sl_param": sl_param,
-                "outcome": outcome,
-                "target": 1 if outcome == "win" else 0,
-                "gross_r": gross_r,
-                "net_r": net_r,
-                # ML features (all from candle i)
+                "one_r": one_r,
+                "max_rr": max_rr,
+                # Zero-lookahead ML features (computed at candle i close)
                 "cat_long_green": int(setup_type == "long_green"),
                 "cat_long_yellow": int(setup_type == "long_yellow"),
                 "cat_short_red": int(setup_type == "short_red"),
@@ -232,6 +268,7 @@ def backtest_chart(
                 "lower_wick_body_ratio": float(lw_body_arr[i]),
                 "upper_wick_body_ratio": float(uw_body_arr[i]),
                 "body_atr_ratio": float(body_atr_arr[i]),
+                "setup_risk_atr": float(setup_risk_atr_arr[i]),
                 "vol_ma_ratio": float(vol_ma_ratio_arr[i]),
                 "sma7_slope_norm": float(sma_slope_arr[i]),
                 "sma7_wick_pos": float(sma_wick_pos_arr[i]),
@@ -243,52 +280,61 @@ def backtest_chart(
             }
         )
 
-    if not trades:
-        return pd.DataFrame()
-
-    return pd.DataFrame(trades)
+    trades_df = pd.DataFrame(active_trades) if active_trades else pd.DataFrame()
+    setups_df = pd.DataFrame(setup_records) if setup_records else pd.DataFrame()
+    return trades_df, setups_df
 
 
 def backtest_portfolio(
     charts: dict[tuple[str, str], pd.DataFrame],
     config: BacktestConfig,
-) -> pd.DataFrame:
-    """Run backtest across all (symbol, timeframe) charts and sort chronologically."""
-    frames: list[pd.DataFrame] = []
-    for (symbol, timeframe), df in charts.items():
-        t_df = backtest_chart(df, symbol, timeframe, config)
-        if not t_df.empty:
-            frames.append(t_df)
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Run pending-order backtest across all charts and sort chronologically."""
+    trade_frames: list[pd.DataFrame] = []
+    setup_frames: list[pd.DataFrame] = []
 
-    if not frames:
-        return pd.DataFrame()
+    for (symbol, timeframe), df in charts.items():
+        t_df, s_df = backtest_chart(df, symbol, timeframe, config)
+        if not t_df.empty:
+            trade_frames.append(t_df)
+        if not s_df.empty:
+            setup_frames.append(s_df)
 
     all_trades = (
-        pd.concat(frames, ignore_index=True)
+        pd.concat(trade_frames, ignore_index=True)
         .sort_values("entry_time")
         .reset_index(drop=True)
+        if trade_frames
+        else pd.DataFrame()
     )
-    return all_trades
+    all_setups = (
+        pd.concat(setup_frames, ignore_index=True)
+        .sort_values("signal_time")
+        .reset_index(drop=True)
+        if setup_frames
+        else pd.DataFrame()
+    )
+    return all_trades, all_setups
 
 
 def simulate_equity_curve(
-    trades_df: pd.DataFrame,
+    evaluated_trades: pd.DataFrame,
     initial_capital: float = 10_000.0,
     risk_per_trade: float = 0.01,
 ) -> pd.DataFrame:
-    """
-    Simulate chronological compounded equity curve from a trades DataFrame.
-    Adds 'pnl_dollar' and 'equity' columns.
-    """
-    if trades_df.empty:
-        return trades_df.copy()
+    """Compute cumulative R and compounded dollar equity curve."""
+    if evaluated_trades.empty:
+        return evaluated_trades.copy()
 
-    df = trades_df.sort_values("entry_time").reset_index(drop=True).copy()
+    df = evaluated_trades.sort_values("entry_time").reset_index(drop=True).copy()
     equity = initial_capital
     equities = []
     pnls = []
 
-    for net_r in df["net_r"].to_numpy(dtype=np.float64):
+    net_r_arr = df["net_r"].to_numpy(dtype=np.float64)
+    df["cum_r"] = np.cumsum(net_r_arr)
+
+    for net_r in net_r_arr:
         risk_amt = equity * risk_per_trade
         pnl = risk_amt * net_r
         equity = max(0.0, equity + pnl)
@@ -301,52 +347,44 @@ def simulate_equity_curve(
 
 
 def compute_metrics(
-    trades_df: pd.DataFrame,
+    evaluated_trades: pd.DataFrame,
     initial_capital: float = 10_000.0,
     risk_per_trade: float = 0.01,
 ) -> dict[str, float | int]:
-    """Compute comprehensive performance metrics for a set of trades."""
-    if trades_df.empty:
+    """Compute comprehensive performance metrics for evaluated fixed-R:R trades."""
+    if evaluated_trades.empty:
         return {
             "total_trades": 0,
             "wins": 0,
             "losses": 0,
             "win_rate_pct": 0.0,
-            "avg_win_r": 0.0,
-            "avg_loss_r": 0.0,
-            "avg_rr_realized": 0.0,
+            "avg_max_rr": 0.0,
+            "median_max_rr": 0.0,
+            "p75_max_rr": 0.0,
             "expectancy_r": 0.0,
             "profit_factor": 0.0,
             "max_drawdown_pct": 0.0,
+            "net_r_total": 0.0,
             "net_profit": 0.0,
             "net_return_pct": 0.0,
         }
 
-    sim = simulate_equity_curve(trades_df, initial_capital, risk_per_trade)
+    sim = simulate_equity_curve(evaluated_trades, initial_capital, risk_per_trade)
     total_trades = len(sim)
-    wins_mask = sim["target"] == 1
-    losses_mask = sim["target"] == 0
-    wins = int(wins_mask.sum())
-    losses = int(losses_mask.sum())
-
+    wins = int((sim["target"] == 1).sum())
+    losses = total_trades - wins
     win_rate = wins / total_trades
-    loss_rate = losses / total_trades
 
-    avg_win_r = float(sim.loc[wins_mask, "net_r"].mean()) if wins > 0 else 0.0
-    avg_loss_r = float(sim.loc[losses_mask, "net_r"].mean()) if losses > 0 else 0.0
-    avg_rr_realized = float(sim["net_r"].mean())
-
-    # Mathematical Expectancy: (Win Rate * Avg Win R) - (Loss Rate * 1)
-    # Using exact realized loss magnitude when fees/slippage apply:
-    expectancy_r = (win_rate * avg_win_r) - (loss_rate * 1.0)
-    expectancy_net_r = float(sim["net_r"].mean())
+    max_rr_vals = sim["max_rr"].to_numpy(dtype=np.float64)
+    expectancy_r = float(sim["net_r"].mean())
+    net_r_total = float(sim["net_r"].sum())
 
     gross_profit_usd = float(sim.loc[sim["pnl_dollar"] > 0, "pnl_dollar"].sum())
     gross_loss_usd = float(sim.loc[sim["pnl_dollar"] < 0, "pnl_dollar"].abs().sum())
     if gross_loss_usd > 0.0:
         profit_factor = gross_profit_usd / gross_loss_usd
     elif gross_profit_usd > 0.0:
-        profit_factor = float("inf")
+        profit_factor = 999.0
     else:
         profit_factor = 0.0
 
@@ -364,13 +402,13 @@ def compute_metrics(
         "wins": wins,
         "losses": losses,
         "win_rate_pct": round(win_rate * 100.0, 2),
-        "avg_win_r": round(avg_win_r, 3),
-        "avg_loss_r": round(avg_loss_r, 3),
-        "avg_rr_realized": round(avg_rr_realized, 3),
-        "expectancy_r": round(expectancy_net_r, 4),
-        "expectancy_std_r": round(expectancy_r, 4),
-        "profit_factor": round(profit_factor, 3) if np.isfinite(profit_factor) else 999.0,
+        "avg_max_rr": round(float(np.mean(max_rr_vals)), 3),
+        "median_max_rr": round(float(np.median(max_rr_vals)), 3),
+        "p75_max_rr": round(float(np.percentile(max_rr_vals, 75)), 3),
+        "expectancy_r": round(expectancy_r, 4),
+        "profit_factor": round(profit_factor, 3),
         "max_drawdown_pct": round(max_drawdown_pct, 2),
+        "net_r_total": round(net_r_total, 2),
         "net_profit": round(net_profit, 2),
         "net_return_pct": round(net_return_pct, 2),
     }
