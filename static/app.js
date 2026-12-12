@@ -1,17 +1,24 @@
 const SETUP_COLORS = {
-  long_green: "#22c55e",
-  long_yellow: "#eab308",
+  long_green: "#10b981",
+  long_yellow: "#f59e0b",
   short_red: "#ef4444",
-  short_yellow: "#f97316",
+  short_yellow: "#fbbf24",
+};
+
+const SETUP_BADGE_TEXT = {
+  long_green: "LONG GREEN",
+  long_yellow: "LONG YELLOW",
+  short_red: "SHORT RED",
+  short_yellow: "SHORT YELLOW",
 };
 
 const DARK_LAYOUT = {
   paper_bgcolor: "rgba(0,0,0,0)",
   plot_bgcolor: "rgba(0,0,0,0)",
-  font: { color: "#e2e8f0" },
-  xaxis: { gridcolor: "#1e293b" },
-  yaxis: { gridcolor: "#1e293b" },
-  margin: { t: 40, r: 20, b: 50, l: 55 },
+  font: { color: "#e2e8f0", family: "JetBrains Mono, monospace", size: 11 },
+  xaxis: { gridcolor: "rgba(255,255,255,0.05)", zerolinecolor: "rgba(255,255,255,0.08)" },
+  yaxis: { gridcolor: "rgba(255,255,255,0.05)", zerolinecolor: "rgba(255,255,255,0.08)" },
+  margin: { t: 44, r: 20, b: 50, l: 55 },
 };
 
 let lastTradeLog = [];
@@ -22,38 +29,80 @@ async function initConfig() {
 
   const coinGrid = document.getElementById("coinGrid");
   cfg.top_10_coins.forEach((sym) => {
-    const checked = cfg.defaults.symbols.includes(sym) ? "checked" : "";
+    const isChecked = cfg.defaults.symbols.includes(sym);
+    const shortSym = sym.replace("/USDT", "");
     coinGrid.innerHTML += `
-      <label class="coin-item">
-        <input type="checkbox" name="coin" value="${sym}" ${checked} />
-        <span>${sym}</span>
+      <label class="coin-item ${isChecked ? "active" : ""}">
+        <input type="checkbox" name="coin" value="${sym}" ${isChecked ? "checked" : ""} />
+        <span class="coin-dot"></span>
+        <span>${shortSym}</span>
       </label>`;
   });
 
   const tfGrid = document.getElementById("timeframeGrid");
   cfg.supported_timeframes.forEach((tf) => {
-    const checked = cfg.defaults.timeframes.includes(tf) ? "checked" : "";
+    const isChecked = cfg.defaults.timeframes.includes(tf);
     tfGrid.innerHTML += `
-      <label class="tf-pill">
-        <input type="checkbox" name="tf" value="${tf}" ${checked} />
+      <label class="tf-pill ${isChecked ? "active" : ""}">
+        <input type="checkbox" name="tf" value="${tf}" ${isChecked ? "checked" : ""} />
         <span>${tf}</span>
       </label>`;
   });
+
+  coinGrid.addEventListener("change", (e) => {
+    if (e.target.name === "coin") {
+      e.target.closest(".coin-item").classList.toggle("active", e.target.checked);
+      updateTopBarSummary();
+    }
+  });
+  tfGrid.addEventListener("change", (e) => {
+    if (e.target.name === "tf") {
+      e.target.closest(".tf-pill").classList.toggle("active", e.target.checked);
+      updateTopBarSummary();
+    }
+  });
+
+  updateSliderFill();
+  updateTopBarSummary();
+}
+
+function updateSliderFill() {
+  const slider = document.getElementById("daysSlider");
+  const pct = ((slider.value - slider.min) / (slider.max - slider.min)) * 100;
+  slider.style.setProperty("--slider-pct", `${pct.toFixed(1)}%`);
+  document.getElementById("daysValue").textContent = `${slider.value} DAYS`;
+}
+
+function updateTopBarSummary() {
+  const coins = document.querySelectorAll('input[name="coin"]:checked').length;
+  const custom = document.getElementById("customSymbols").value.split(",").filter((s) => s.trim()).length;
+  const tfs = document.querySelectorAll('input[name="tf"]:checked').length;
+  const days = document.getElementById("daysSlider").value;
+  document.getElementById("configSummary").textContent =
+    `${coins + custom} Assets • ${tfs} Timeframes • ${days} Days`;
 }
 
 function setupControls() {
-  document.getElementById("selectAllCoinsBtn").addEventListener("click", () => {
+  const selectAllBtn = document.getElementById("selectAllCoinsBtn");
+  selectAllBtn.addEventListener("click", () => {
     const boxes = document.querySelectorAll('input[name="coin"]');
     const allChecked = Array.from(boxes).every((b) => b.checked);
-    boxes.forEach((b) => (b.checked = !allChecked));
+    boxes.forEach((b) => {
+      b.checked = !allChecked;
+      b.closest(".coin-item").classList.toggle("active", b.checked);
+    });
+    selectAllBtn.textContent = allChecked ? "Select All (10)" : "Clear";
+    updateTopBarSummary();
   });
 
+  document.getElementById("customSymbols").addEventListener("input", updateTopBarSummary);
+
   const slider = document.getElementById("daysSlider");
-  const daysVal = document.getElementById("daysValue");
   const presetBtns = document.querySelectorAll(".preset-btn");
 
   slider.addEventListener("input", () => {
-    daysVal.textContent = `${slider.value} days`;
+    updateSliderFill();
+    updateTopBarSummary();
     presetBtns.forEach((b) =>
       b.classList.toggle("active", b.dataset.days === slider.value)
     );
@@ -62,12 +111,47 @@ function setupControls() {
   presetBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
       slider.value = btn.dataset.days;
-      daysVal.textContent = `${slider.value} days`;
+      updateSliderFill();
+      updateTopBarSummary();
       presetBtns.forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
     });
   });
 
+  // Drag & Drop CSV Upload Zone
+  const dropZone = document.getElementById("dropZone");
+  const fileInput = document.getElementById("customFiles");
+  const fileBadges = document.getElementById("fileListBadge");
+
+  const renderFileBadges = (files) => {
+    if (!files || files.length === 0) {
+      fileBadges.classList.add("hidden");
+      fileBadges.innerHTML = "";
+      return;
+    }
+    fileBadges.classList.remove("hidden");
+    fileBadges.innerHTML = Array.from(files)
+      .map((f) => `<span class="file-badge">${f.name}</span>`)
+      .join("");
+  };
+
+  dropZone.addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", () => renderFileBadges(fileInput.files));
+  dropZone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    dropZone.classList.add("dragover");
+  });
+  dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+  dropZone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dropZone.classList.remove("dragover");
+    if (e.dataTransfer.files.length > 0) {
+      fileInput.files = e.dataTransfer.files;
+      renderFileBadges(fileInput.files);
+    }
+  });
+
+  // Tabs
   document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
@@ -83,11 +167,17 @@ function setupControls() {
   });
 
   document.getElementById("downloadCsvBtn").addEventListener("click", downloadCSV);
+  document.getElementById("topExportBtn").addEventListener("click", downloadCSV);
+  document.getElementById("quickRunBtn").addEventListener("click", () => {
+    document.getElementById("backtestForm").requestSubmit();
+  });
 }
 
 document.getElementById("backtestForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const runBtn = document.getElementById("runBtn");
+  const btnSpinner = document.getElementById("btnSpinner");
+  const btnLabel = document.getElementById("btnLabel");
   const loading = document.getElementById("loadingOverlay");
   const errBanner = document.getElementById("errorBanner");
   const warnBanner = document.getElementById("warningBanner");
@@ -95,6 +185,8 @@ document.getElementById("backtestForm").addEventListener("submit", async (e) => 
   errBanner.classList.add("hidden");
   warnBanner.classList.add("hidden");
   loading.classList.remove("hidden");
+  btnSpinner.classList.remove("hidden");
+  btnLabel.textContent = "Running Pipeline...";
   runBtn.disabled = true;
 
   try {
@@ -143,12 +235,15 @@ document.getElementById("backtestForm").addEventListener("submit", async (e) => 
 
     document.getElementById("emptyState").classList.add("hidden");
     document.getElementById("resultsContainer").classList.remove("hidden");
+    document.getElementById("topExportBtn").disabled = false;
     renderDashboard(data);
   } catch (err) {
     errBanner.textContent = `Error: ${err.message}`;
     errBanner.classList.remove("hidden");
   } finally {
     loading.classList.add("hidden");
+    btnSpinner.classList.add("hidden");
+    btnLabel.textContent = "Run Backtest & Train ML";
     runBtn.disabled = false;
   }
 });
@@ -157,25 +252,48 @@ function renderDashboard(data) {
   const k = data.kpis;
   const mlBoost =
     k.ml_boost_pct !== null
-      ? `${k.ml_boost_pct >= 0 ? "+" : ""}${k.ml_boost_pct}% (p≥${k.ml_threshold})`
+      ? `${k.ml_boost_pct >= 0 ? "+" : ""}${k.ml_boost_pct}%`
       : "N/A";
+  const mlSub = k.ml_boost_pct !== null ? `Threshold p≥${k.ml_threshold}` : "Need ≥30 trades";
 
   document.getElementById("kpiGrid").innerHTML = `
-    <div class="kpi-card"><div class="kpi-label">Triggered Trades</div><div class="kpi-val">${k.total_trades}</div></div>
-    <div class="kpi-card"><div class="kpi-label">Best Setup</div><div class="kpi-val" style="color:#4ade80;font-size:17px;">${k.best_setup_label}</div></div>
-    <div class="kpi-card"><div class="kpi-label">Overall Win Rate</div><div class="kpi-val">${k.win_rate_pct}%</div></div>
-    <div class="kpi-card"><div class="kpi-label">Avg Max R:R (MFE)</div><div class="kpi-val">${k.avg_max_rr}R</div></div>
-    <div class="kpi-card"><div class="kpi-label">Best Opt R:R</div><div class="kpi-val">${k.best_opt_rr}R</div></div>
-    <div class="kpi-card"><div class="kpi-label">Net Profit (R)</div><div class="kpi-val">${k.net_r_total >= 0 ? "+" : ""}${k.net_r_total}R</div></div>
-    <div class="kpi-card"><div class="kpi-label">ML Win Rate Boost</div><div class="kpi-val" style="color:#60a5fa;font-size:17px;">${mlBoost}</div></div>
+    <div class="kpi-card">
+      <div class="kpi-label">Triggered Trades</div>
+      <div class="kpi-val">${k.total_trades}</div>
+      <div class="kpi-sub">Active pending fills</div>
+    </div>
+    <div class="kpi-card accent-green">
+      <div class="kpi-label">Best Setup</div>
+      <div class="kpi-val" style="color:#10b981;font-size:17px;">${k.best_setup_label}</div>
+      <div class="kpi-sub">Opt R:R ${k.best_opt_rr}R</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Overall Win Rate</div>
+      <div class="kpi-val">${k.win_rate_pct}%</div>
+      <div class="kpi-sub">Across all setups</div>
+    </div>
+    <div class="kpi-card accent-amber">
+      <div class="kpi-label">Avg Max R:R (MFE)</div>
+      <div class="kpi-val">${k.avg_max_rr}R</div>
+      <div class="kpi-sub">Pre-SL excursion</div>
+    </div>
+    <div class="kpi-card ${k.net_r_total >= 0 ? "accent-green" : ""}">
+      <div class="kpi-label">Net Profit (R)</div>
+      <div class="kpi-val" style="color:${k.net_r_total >= 0 ? "#10b981" : "#ef4444"};">${k.net_r_total >= 0 ? "+" : ""}${k.net_r_total}R</div>
+      <div class="kpi-sub">${k.net_return_pct >= 0 ? "+" : ""}${k.net_return_pct}% return</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">ML Win Boost</div>
+      <div class="kpi-val" style="color:#60a5fa;">${mlBoost}</div>
+      <div class="kpi-sub">${mlSub}</div>
+    </div>
   `;
 
-  // Setup Table
-  const setupBody = document.querySelector("#setupTable tbody");
-  setupBody.innerHTML = data.setup_matrix
+  // 1. Setup Matrix
+  document.querySelector("#setupTable tbody").innerHTML = data.setup_matrix
     .map(
       (r) => `<tr>
-      <td><span class="badge b-${r.setup_type}">${r.label}</span></td>
+      <td><span class="badge b-${r.setup_type}">${SETUP_BADGE_TEXT[r.setup_type] || r.label}</span></td>
       <td>${r.total_setups}</td>
       <td>${r.trigger_fill_rate_pct}%</td>
       <td>${r.total_trades}</td>
@@ -183,9 +301,9 @@ function renderDashboard(data) {
       <td>${r.win_rate_pct}%</td>
       <td>${r.avg_max_rr}R</td>
       <td>${r.median_max_rr}R</td>
-      <td>${r.expectancy_r >= 0 ? "+" : ""}${r.expectancy_r}R</td>
+      <td style="color:${r.expectancy_r >= 0 ? "#10b981" : "#ef4444"}">${r.expectancy_r >= 0 ? "+" : ""}${r.expectancy_r}R</td>
       <td>${r.profit_factor}</td>
-      <td>${r.net_r_total >= 0 ? "+" : ""}${r.net_r_total}R</td>
+      <td style="color:${r.net_r_total >= 0 ? "#10b981" : "#ef4444"}">${r.net_r_total >= 0 ? "+" : ""}${r.net_r_total}R</td>
     </tr>`
     )
     .join("");
@@ -205,10 +323,10 @@ function renderDashboard(data) {
         x: data.setup_matrix.map((r) => r.label),
         y: data.setup_matrix.map((r) => r.rr_target),
         type: "bar",
-        marker: { color: "#22c55e" },
+        marker: { color: "#10b981" },
       },
     ],
-    { ...DARK_LAYOUT, barmode: "group", title: "Avg Max R:R (MFE) vs. Optimal R:R" },
+    { ...DARK_LAYOUT, barmode: "group", title: "Avg Max R:R (MFE) vs. Optimal Target R:R" },
     { responsive: true }
   );
 
@@ -222,23 +340,23 @@ function renderDashboard(data) {
         marker: { color: data.setup_matrix.map((r) => SETUP_COLORS[r.setup_type]) },
       },
     ],
-    { ...DARK_LAYOUT, title: "Expectancy per Trade (R) by Setup" },
+    { ...DARK_LAYOUT, title: "Mathematical Expectancy (R) by Setup" },
     { responsive: true }
   );
 
-  // MFE Histogram & R:R Curves
+  // 2. MFE & R:R Curves
   const histTraces = Object.keys(data.max_rr_hist).map((cat) => ({
-    name: cat,
+    name: SETUP_BADGE_TEXT[cat] || cat,
     x: data.max_rr_hist[cat],
     type: "histogram",
-    opacity: 0.55,
+    opacity: 0.6,
     marker: { color: SETUP_COLORS[cat] },
     xbins: { start: 0, end: 12, size: 0.5 },
   }));
   Plotly.newPlot(
     "mfeHistChart",
     histTraces,
-    { ...DARK_LAYOUT, barmode: "overlay", title: "Max R:R (MFE) Distribution" },
+    { ...DARK_LAYOUT, barmode: "overlay", title: "Max R:R (MFE) Distribution Before SL" },
     { responsive: true }
   );
 
@@ -252,7 +370,7 @@ function renderDashboard(data) {
   Plotly.newPlot(
     "rrWinChart",
     winTraces,
-    { ...DARK_LAYOUT, title: "Win Rate (%) vs. Target R:R" },
+    { ...DARK_LAYOUT, title: "Win Rate (%) vs. Target R:R (1.0 – 10.0)" },
     { responsive: true }
   );
 
@@ -266,11 +384,11 @@ function renderDashboard(data) {
   Plotly.newPlot(
     "rrExpChart",
     expTraces,
-    { ...DARK_LAYOUT, title: "Mathematical Expectancy (R) vs. Target R:R" },
+    { ...DARK_LAYOUT, title: "Expectancy (R) vs. Target R:R" },
     { responsive: true }
   );
 
-  // Heatmap & Equity Curve
+  // 3. Heatmap & Equity Curve
   const syms = Array.from(new Set(data.chart_matrix.map((r) => r.symbol))).sort();
   const tfs = Array.from(new Set(data.chart_matrix.map((r) => r.timeframe)));
   const z = syms.map((s) =>
@@ -282,16 +400,16 @@ function renderDashboard(data) {
   Plotly.newPlot(
     "heatmapChart",
     [{ z, x: tfs, y: syms, type: "heatmap", colorscale: "RdYlGn", zmid: 0 }],
-    { ...DARK_LAYOUT, title: "Net R Heatmap (Symbol × Timeframe)" },
+    { ...DARK_LAYOUT, title: "Net R Heatmap (Asset × Timeframe)" },
     { responsive: true }
   );
 
-  const eqTraces = data.equity_traces.map((t) => ({
+  const eqTraces = data.equity_traces.map((t, idx) => ({
     name: t.name,
     x: t.x,
     y: t.y,
     mode: "lines",
-    line: { width: 2.2 },
+    line: { width: 2.3, color: idx === 0 ? "#3b82f6" : "#10b981" },
   }));
   Plotly.newPlot(
     "equityChart",
@@ -300,10 +418,10 @@ function renderDashboard(data) {
     { responsive: true }
   );
 
-  // ML Table & Feature Importance
+  // 4. ML Insights
   document.getElementById("mlTitle").textContent =
     k.ml_auc !== null
-      ? `Walk-Forward ML Comparison (AUC=${k.ml_auc}, Reg MAE=${k.ml_reg_mae}R)`
+      ? `Walk-Forward ML Comparison (Classifier AUC=${k.ml_auc} • Regressor MAE=${k.ml_reg_mae}R)`
       : "Walk-Forward ML Comparison";
   document.querySelector("#mlTable tbody").innerHTML = data.ml_comparison
     .map(
@@ -312,7 +430,7 @@ function renderDashboard(data) {
       <td>${r.total_trades}</td>
       <td>${r.win_rate_pct}%</td>
       <td>${r.avg_max_rr}R</td>
-      <td>${r.expectancy_r >= 0 ? "+" : ""}${r.expectancy_r}R</td>
+      <td style="color:${r.expectancy_r >= 0 ? "#10b981" : "#ef4444"}">${r.expectancy_r >= 0 ? "+" : ""}${r.expectancy_r}R</td>
       <td>${r.profit_factor}</td>
       <td>${r.max_drawdown_pct}%</td>
       <td>${r.net_r_total >= 0 ? "+" : ""}${r.net_r_total}R</td>
@@ -329,10 +447,10 @@ function renderDashboard(data) {
         y: data.feature_importances.features,
         type: "bar",
         orientation: "h",
-        marker: { color: "#60a5fa" },
+        marker: { color: "#3b82f6" },
       },
     ],
-    { ...DARK_LAYOUT, margin: { t: 40, r: 20, b: 40, l: 160 }, title: "Top ML Feature Importances" },
+    { ...DARK_LAYOUT, margin: { t: 44, r: 20, b: 40, l: 170 }, title: "Top ML Feature Importances" },
     { responsive: true }
   );
 
@@ -356,13 +474,13 @@ function renderTradeTable() {
     .map(
       (r) => `<tr>
       <td>${r.entry_time}</td>
-      <td>${r.symbol}</td>
+      <td><b>${r.symbol}</b></td>
       <td>${r.timeframe}</td>
-      <td><span class="badge b-${r.setup_type}">${r.setup_label}</span></td>
+      <td><span class="badge b-${r.setup_type}">${SETUP_BADGE_TEXT[r.setup_type] || r.setup_label}</span></td>
       <td class="${r.outcome === "WIN" ? "win-txt" : "loss-txt"}">${r.outcome}</td>
       <td>${r.rr_target}R</td>
       <td>${r.max_rr}R</td>
-      <td>${r.net_r >= 0 ? "+" : ""}${r.net_r}R</td>
+      <td class="${r.net_r >= 0 ? "win-txt" : "loss-txt"}">${r.net_r >= 0 ? "+" : ""}${r.net_r}R</td>
       <td>${r.ml_prob !== null ? (r.ml_prob * 100).toFixed(1) + "%" : "—"}</td>
       <td>${r.ml_pred_max_rr !== null ? r.ml_pred_max_rr + "R" : "—"}</td>
     </tr>`

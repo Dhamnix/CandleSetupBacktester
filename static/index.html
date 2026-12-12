@@ -3,200 +3,270 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CandleSetupBacktester — Setup + Momentum Filter | Dhamnix</title>
+  <title>CandleSetupBacktester — Quant Terminal | Dhamnix</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/style.css" />
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 </head>
 <body>
   <div class="layout">
     <aside class="sidebar">
-      <div class="brand">
-        <h1>CandleSetup<span>Backtester</span></h1>
-        <p>Setup + Momentum Filter | Dhamnix</p>
+      <div class="sidebar-scroll">
+        <div class="brand">
+          <div class="brand-row">
+            <span class="brand-dot"></span>
+            <h1>CandleSetup<span>Terminal</span></h1>
+          </div>
+          <p>Setup + Momentum Filter | Dhamnix</p>
+        </div>
+
+        <form id="backtestForm">
+          <div class="control-group">
+            <div class="group-header">
+              <label>Coins / Assets</label>
+              <button type="button" id="selectAllCoinsBtn" class="btn-ghost">Select All (10)</button>
+            </div>
+            <div id="coinGrid" class="coin-grid"></div>
+            <input type="text" id="customSymbols" class="mono-input" placeholder="Custom pairs: SUI/USDT, PEPE/USDT" />
+
+            <div id="dropZone" class="drop-zone">
+              <input type="file" id="customFiles" accept=".csv" multiple />
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+              <span class="drop-title">Drop custom OHLCV .csv here or click to browse</span>
+              <div id="fileListBadge" class="file-badges hidden"></div>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <label>Timeframes</label>
+            <div id="timeframeGrid" class="tf-grid"></div>
+          </div>
+
+          <div class="control-group">
+            <div class="group-header">
+              <label>Backtest Duration</label>
+              <span id="daysValue" class="mono-badge">90 DAYS</span>
+            </div>
+            <div class="preset-row">
+              <button type="button" class="preset-btn" data-days="7">1W</button>
+              <button type="button" class="preset-btn" data-days="30">1M</button>
+              <button type="button" class="preset-btn active" data-days="90">3M</button>
+              <button type="button" class="preset-btn" data-days="180">6M</button>
+              <button type="button" class="preset-btn" data-days="365">1Y</button>
+            </div>
+            <input type="range" id="daysSlider" min="7" max="365" value="90" step="1" />
+          </div>
+
+          <details class="control-group settings-box">
+            <summary>Strategy &amp; Execution Tuning</summary>
+            <div class="settings-grid">
+              <label>main_wick_mult
+                <input type="number" id="mainWickMult" value="2.0" min="1.0" max="5.0" step="0.1" />
+              </label>
+              <label>opp_wick_max
+                <input type="number" id="oppWickMax" value="2.0" min="0.5" max="5.0" step="0.1" />
+              </label>
+              <label>slope_bars
+                <input type="number" id="slopeBars" value="1" min="1" max="10" step="1" />
+              </label>
+              <label>max_trigger_wait_bars
+                <input type="number" id="maxWaitBars" value="3" min="1" max="10" step="1" />
+              </label>
+              <label>Taker Fee (%)
+                <input type="number" id="feePct" value="0.05" min="0.00" max="0.25" step="0.01" />
+              </label>
+              <label>ML Threshold (0.50–0.80)
+                <input type="number" id="mlThreshold" value="0.55" min="0.50" max="0.80" step="0.01" />
+              </label>
+              <label>ML Model
+                <select id="mlModelType">
+                  <option value="lightgbm" selected>LightGBM</option>
+                  <option value="random_forest">Random Forest</option>
+                </select>
+              </label>
+              <label class="toggle-pill">
+                <input type="checkbox" id="forceRefresh" />
+                <span>Force Re-Download</span>
+              </label>
+            </div>
+          </details>
+        </form>
       </div>
 
-      <form id="backtestForm">
-        <div class="control-group">
-          <div class="group-header">
-            <label>1. Coins / Assets (Top 10)</label>
-            <button type="button" id="selectAllCoinsBtn" class="btn-mini">Select All Top 10</button>
-          </div>
-          <div id="coinGrid" class="checkbox-grid"></div>
-          <input type="text" id="customSymbols" placeholder="Custom pairs: SUI/USDT, PEPE/USDT" />
-          <label class="file-label" for="customFiles">Upload Custom OHLCV CSV(s)</label>
-          <input type="file" id="customFiles" accept=".csv" multiple />
-        </div>
-
-        <div class="control-group">
-          <label>2. Timeframes</label>
-          <div id="timeframeGrid" class="pill-grid"></div>
-        </div>
-
-        <div class="control-group">
-          <div class="group-header">
-            <label>3. Backtest Duration</label>
-            <span id="daysValue" class="badge-val">90 days</span>
-          </div>
-          <div class="preset-row">
-            <button type="button" class="preset-btn" data-days="7">1W</button>
-            <button type="button" class="preset-btn" data-days="30">1M</button>
-            <button type="button" class="preset-btn active" data-days="90">3M</button>
-            <button type="button" class="preset-btn" data-days="180">6M</button>
-            <button type="button" class="preset-btn" data-days="365">1Y</button>
-          </div>
-          <input type="range" id="daysSlider" min="7" max="365" value="90" step="1" />
-        </div>
-
-        <details class="control-group settings-box">
-          <summary>4. Strategy &amp; Execution Settings</summary>
-          <div class="settings-grid">
-            <label>main_wick_mult
-              <input type="number" id="mainWickMult" value="2.0" min="1.0" max="5.0" step="0.1" />
-            </label>
-            <label>opp_wick_max
-              <input type="number" id="oppWickMax" value="2.0" min="0.5" max="5.0" step="0.1" />
-            </label>
-            <label>slope_bars
-              <input type="number" id="slopeBars" value="1" min="1" max="10" step="1" />
-            </label>
-            <label>max_trigger_wait_bars
-              <input type="number" id="maxWaitBars" value="3" min="1" max="10" step="1" />
-            </label>
-            <label>Taker Fee (%)
-              <input type="number" id="feePct" value="0.05" min="0.00" max="0.25" step="0.01" />
-            </label>
-            <label>ML Threshold (0.50–0.80)
-              <input type="number" id="mlThreshold" value="0.55" min="0.50" max="0.80" step="0.01" />
-            </label>
-            <label>ML Model
-              <select id="mlModelType">
-                <option value="lightgbm" selected>LightGBM</option>
-                <option value="random_forest">Random Forest</option>
-              </select>
-            </label>
-            <label class="inline-check">
-              <input type="checkbox" id="forceRefresh" /> Force Re-Download
-            </label>
-          </div>
-        </details>
-
-        <button type="submit" id="runBtn" class="btn-primary">Run Backtest &amp; Train ML</button>
-      </form>
+      <div class="sidebar-footer">
+        <button type="submit" form="backtestForm" id="runBtn" class="btn-primary">
+          <span class="btn-spinner hidden" id="btnSpinner"></span>
+          <span id="btnLabel">Run Backtest &amp; Train ML</span>
+        </button>
+      </div>
     </aside>
 
     <main class="main-content">
-      <div id="loadingOverlay" class="loading-box hidden">
-        <div class="spinner"></div>
-        <div>
-          <strong>Running Backtest, R:R Sweep &amp; Walk-Forward ML...</strong>
-          <p>Fetching/caching OHLCV candles and computing MFE &amp; LightGBM predictions.</p>
+      <header class="top-bar">
+        <div class="top-bar-left">
+          <span class="status-pill"><span class="pulse-dot"></span>CCXT Ready</span>
+          <span id="configSummary" class="config-summary">3 Assets • 2 Timeframes • 90 Days</span>
         </div>
-      </div>
+        <div class="top-bar-right">
+          <button type="button" id="topExportBtn" class="btn-export" disabled>Export CSV</button>
+        </div>
+      </header>
 
-      <div id="errorBanner" class="banner error hidden"></div>
-      <div id="warningBanner" class="banner warn hidden"></div>
-
-      <div id="emptyState" class="empty-state">
-        <h2>Ready to Research</h2>
-        <p>Select your coins, timeframes, and duration (7–365 days) on the left, then click <strong>Run Backtest &amp; Train ML</strong>.</p>
-      </div>
-
-      <div id="resultsContainer" class="hidden">
-        <section class="kpi-grid" id="kpiGrid"></section>
-
-        <div class="tabs">
-          <button class="tab-btn active" data-tab="tabSetups">4-Setup Comparison</button>
-          <button class="tab-btn" data-tab="tabMfe">Max R:R &amp; Expectancy</button>
-          <button class="tab-btn" data-tab="tabCharts">Coins, Timeframes &amp; ML</button>
-          <button class="tab-btn" data-tab="tabTrades">Trade Log &amp; Export</button>
+      <div class="workspace">
+        <div id="loadingOverlay" class="loading-box hidden">
+          <div class="spinner"></div>
+          <div>
+            <strong>Executing Quant Pipeline...</strong>
+            <p>Fetching/caching OHLCV candles, computing MFE (max_rr), sweeping R:R (1.0–10.0), and training Walk-Forward ML.</p>
+          </div>
         </div>
 
-        <section id="tabSetups" class="tab-panel active">
-          <div class="card">
-            <h3>4-Setup Comparison Matrix (Optimal R:R per Category)</h3>
-            <div class="table-wrap">
-              <table id="setupTable">
-                <thead>
-                  <tr>
-                    <th>Setup</th><th>Setups</th><th>Fill Rate</th><th>Active</th>
-                    <th>Opt R:R</th><th>Win %</th><th>Avg Max R:R</th><th>Med Max R:R</th>
-                    <th>Expectancy</th><th>Profit Factor</th><th>Net R</th>
-                  </tr>
-                </thead>
-                <tbody></tbody>
-              </table>
-            </div>
-          </div>
-          <div class="grid-2">
-            <div class="card"><div id="setupBarChart" class="chart-box"></div></div>
-            <div class="card"><div id="setupExpChart" class="chart-box"></div></div>
-          </div>
-        </section>
+        <div id="errorBanner" class="banner error hidden"></div>
+        <div id="warningBanner" class="banner warn hidden"></div>
 
-        <section id="tabMfe" class="tab-panel">
-          <div class="grid-2">
-            <div class="card"><div id="mfeHistChart" class="chart-box"></div></div>
-            <div class="card"><div id="rrWinChart" class="chart-box"></div></div>
-          </div>
-          <div class="card"><div id="rrExpChart" class="chart-box"></div></div>
-        </section>
+        <section id="emptyState" class="hero-empty">
+          <div class="hero-glow"></div>
+          <div class="hero-content">
+            <span class="hero-kicker">PINE SCRIPT V6 • PENDING-TRIGGER ENGINE • WALK-FORWARD ML</span>
+            <h2>Ready to Research</h2>
+            <p>Select your assets, timeframes, and lookback window in the terminal sidebar, or launch the default benchmark immediately.</p>
 
-        <section id="tabCharts" class="tab-panel">
-          <div class="grid-2">
-            <div class="card"><div id="heatmapChart" class="chart-box"></div></div>
-            <div class="card"><div id="equityChart" class="chart-box"></div></div>
-          </div>
-          <div class="card">
-            <h3 id="mlTitle">Walk-Forward ML Comparison</h3>
-            <div class="table-wrap">
-              <table id="mlTable">
-                <thead>
-                  <tr>
-                    <th>Strategy</th><th>Trades</th><th>Win %</th><th>Avg Max R:R</th>
-                    <th>Expectancy (R)</th><th>Profit Factor</th><th>Max DD %</th><th>Net R</th><th>Return %</th>
-                  </tr>
-                </thead>
-                <tbody></tbody>
-              </table>
-            </div>
-          </div>
-          <div class="card"><div id="featImpChart" class="chart-box"></div></div>
-        </section>
-
-        <section id="tabTrades" class="tab-panel">
-          <div class="card">
-            <div class="trade-toolbar">
-              <div class="trade-filters">
-                <input type="text" id="filterSearch" placeholder="Search symbol or TF..." />
-                <select id="filterSetup">
-                  <option value="">All Setups</option>
-                  <option value="long_green">Green Box Long</option>
-                  <option value="long_yellow">Yellow Box Long</option>
-                  <option value="short_red">Red Box Short</option>
-                  <option value="short_yellow">Yellow Box Short</option>
-                </select>
-                <select id="filterOutcome">
-                  <option value="">All Outcomes</option>
-                  <option value="WIN">WIN</option>
-                  <option value="LOSS">LOSS</option>
-                </select>
+            <div class="hero-cards">
+              <div class="hero-card c-green">
+                <span class="badge b-long_green">LONG GREEN</span>
+                <p>Bullish hammer candle with lower wick ≥ 2× body, SMA7 inside lower wick &amp; rising slope.</p>
               </div>
-              <button type="button" id="downloadCsvBtn" class="btn-secondary">Download CSV</button>
+              <div class="hero-card c-amber">
+                <span class="badge b-long_yellow">LONG YELLOW</span>
+                <p>Bearish candle meeting full long wick &amp; SMA7 support criteria — tracked separately.</p>
+              </div>
+              <div class="hero-card c-red">
+                <span class="badge b-short_red">SHORT RED</span>
+                <p>Bearish shooting star with upper wick ≥ 2× body, SMA7 inside upper wick &amp; falling slope.</p>
+              </div>
+              <div class="hero-card c-amber">
+                <span class="badge b-short_yellow">SHORT YELLOW</span>
+                <p>Bullish candle meeting full short upper-wick &amp; SMA7 resistance criteria.</p>
+              </div>
             </div>
-            <div class="table-wrap tall">
-              <table id="tradeTable">
-                <thead>
-                  <tr>
-                    <th>Entry Time</th><th>Symbol</th><th>TF</th><th>Setup</th>
-                    <th>Outcome</th><th>Target R:R</th><th>Max R:R</th><th>Net R</th>
-                    <th>ML Prob</th><th>Pred Max R:R</th>
-                  </tr>
-                </thead>
-                <tbody></tbody>
-              </table>
-            </div>
+
+            <button type="button" id="quickRunBtn" class="btn-hero">Quick Run Default (BTC/ETH/SOL • 1h/4h)</button>
           </div>
         </section>
+
+        <div id="resultsContainer" class="hidden">
+          <section class="kpi-grid" id="kpiGrid"></section>
+
+          <nav class="tabs">
+            <button class="tab-btn active" data-tab="tabSetups">Overview &amp; 4-Setup Matrix</button>
+            <button class="tab-btn" data-tab="tabMfe">Max R:R &amp; Expectancy Curves</button>
+            <button class="tab-btn" data-tab="tabHeatmap">Asset &amp; Timeframe Heatmap</button>
+            <button class="tab-btn" data-tab="tabMl">ML Insights &amp; Feature Importance</button>
+            <button class="tab-btn" data-tab="tabTrades">Trade Log Explorer</button>
+          </nav>
+
+          <section id="tabSetups" class="tab-panel active">
+            <div class="card">
+              <div class="card-head">
+                <h3>4-Setup Comparison Matrix (Optimal R:R per Category)</h3>
+                <span class="card-sub">Pending Buy/Sell Stop • Conservative Intrabar Execution</span>
+              </div>
+              <div class="table-wrap">
+                <table id="setupTable">
+                  <thead>
+                    <tr>
+                      <th>Setup</th><th>Setups</th><th>Fill Rate</th><th>Active</th>
+                      <th>Opt R:R</th><th>Win %</th><th>Avg Max R:R</th><th>Med Max R:R</th>
+                      <th>Expectancy</th><th>Profit Factor</th><th>Net R</th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="card"><div id="setupBarChart" class="chart-box"></div></div>
+              <div class="card"><div id="setupExpChart" class="chart-box"></div></div>
+            </div>
+          </section>
+
+          <section id="tabMfe" class="tab-panel">
+            <div class="grid-2">
+              <div class="card"><div id="mfeHistChart" class="chart-box"></div></div>
+              <div class="card"><div id="rrWinChart" class="chart-box"></div></div>
+            </div>
+            <div class="card"><div id="rrExpChart" class="chart-box"></div></div>
+          </section>
+
+          <section id="tabHeatmap" class="tab-panel">
+            <div class="grid-2">
+              <div class="card"><div id="heatmapChart" class="chart-box"></div></div>
+              <div class="card"><div id="equityChart" class="chart-box"></div></div>
+            </div>
+          </section>
+
+          <section id="tabMl" class="tab-panel">
+            <div class="card">
+              <div class="card-head">
+                <h3 id="mlTitle">Walk-Forward ML Comparison</h3>
+                <span class="card-sub">TimeSeriesSplit with Exit-Time Purging</span>
+              </div>
+              <div class="table-wrap">
+                <table id="mlTable">
+                  <thead>
+                    <tr>
+                      <th>Strategy</th><th>Trades</th><th>Win %</th><th>Avg Max R:R</th>
+                      <th>Expectancy (R)</th><th>Profit Factor</th><th>Max DD %</th><th>Net R</th><th>Return %</th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="card"><div id="featImpChart" class="chart-box"></div></div>
+          </section>
+
+          <section id="tabTrades" class="tab-panel">
+            <div class="card">
+              <div class="trade-toolbar">
+                <div class="trade-filters">
+                  <input type="text" id="filterSearch" placeholder="Search symbol or TF..." />
+                  <select id="filterSetup">
+                    <option value="">All Setups</option>
+                    <option value="long_green">Green Box Long</option>
+                    <option value="long_yellow">Yellow Box Long</option>
+                    <option value="short_red">Red Box Short</option>
+                    <option value="short_yellow">Yellow Box Short</option>
+                  </select>
+                  <select id="filterOutcome">
+                    <option value="">All Outcomes</option>
+                    <option value="WIN">WIN</option>
+                    <option value="LOSS">LOSS</option>
+                  </select>
+                </div>
+                <button type="button" id="downloadCsvBtn" class="btn-export">Download CSV</button>
+              </div>
+              <div class="table-wrap tall">
+                <table id="tradeTable">
+                  <thead>
+                    <tr>
+                      <th>Entry Time</th><th>Symbol</th><th>TF</th><th>Setup</th>
+                      <th>Outcome</th><th>Target R:R</th><th>Max R:R</th><th>Net R</th>
+                      <th>ML Prob</th><th>Pred Max R:R</th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        </div>
       </div>
     </main>
   </div>
