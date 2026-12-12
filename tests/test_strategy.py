@@ -183,6 +183,37 @@ class TestPendingBacktesterOptimizerML(unittest.TestCase):
 
         import app  # noqa: F401 - verify Streamlit GUI module imports cleanly
 
+    def test_fastapi_server_endpoints(self) -> None:
+        from fastapi.testclient import TestClient
+        import server
+
+        client = TestClient(server.app)
+        res_root = client.get("/")
+        self.assertEqual(res_root.status_code, 200)
+        self.assertIn("CandleSetup", res_root.text)
+
+        res_cfg = client.get("/api/config")
+        self.assertEqual(res_cfg.status_code, 200)
+        cfg_json = res_cfg.json()
+        self.assertEqual(len(cfg_json["top_10_coins"]), 10)
+
+        df = _make_synthetic_ohlcv(2500, seed=9)
+        csv_bytes = df.to_csv(index=False).encode("utf-8")
+        res_run = client.post(
+            "/api/run-backtest",
+            data={
+                "symbols": "[]",
+                "timeframes": '["1h"]',
+                "days": "90",
+            },
+            files=[("custom_files", ("SYNTH_USDT_1h.csv", csv_bytes, "text/csv"))],
+        )
+        self.assertEqual(res_run.status_code, 200)
+        payload = res_run.json()
+        self.assertIn("kpis", payload)
+        self.assertGreaterEqual(payload["kpis"]["total_trades"], 30)
+        self.assertEqual(len(payload["setup_matrix"]), 4)
+
 
 if __name__ == "__main__":
     unittest.main()

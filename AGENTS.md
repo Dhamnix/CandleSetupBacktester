@@ -15,6 +15,7 @@ This repository implements a 1:1 Python translation of the TradingView Pine Scri
 - `optimizer.py`: `optimize_rr` sweeping R:R (`1.0` to `10.0`, step `0.25`) per setup category (`long_green`, `long_yellow`, `short_red`, `short_yellow`).
 - `ml_pipeline.py`: Dual-task `run_walk_forward_ml` (classifier + regressor) using chronological `TimeSeriesSplit` with exit-time purging.
 - `app.py`: Interactive `Streamlit` + `Plotly` Web GUI (`streamlit run app.py`).
+- `server.py` & `static/`: Lightweight `FastAPI` backend + pure HTML/CSS/JS + Plotly.js Web GUI (`uvicorn server:app --host 127.0.0.1 --port 8000`).
 - `report_generator.py`: `generate_html_dashboard` producing standalone dark-mode `dashboard.html`.
 - `main.py`: CLI entrypoint, console reporting, CSV exports, and `dashboard.html` generation.
 - `tests/test_strategy.py`: Unit and integration tests.

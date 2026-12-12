@@ -34,6 +34,13 @@ pip install -r requirements.txt
 
 ## Usage
 
+### Lightweight HTML/CSS/JS Web GUI (FastAPI)
+
+```powershell
+.\.venv\Scripts\uvicorn.exe server:app --host 127.0.0.1 --port 8000
+```
+Then open `http://127.0.0.1:8000` in your browser.
+
 ### Interactive Web GUI (Streamlit)
 
 ```powershell
