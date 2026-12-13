@@ -30,6 +30,7 @@ AUTO_TUNE_SPACE = {
     "main_wick_mult": [1.5, 2.0, 2.5, 3.0, 3.5, 4.0],
     "opp_wick_max": [0.5, 1.0, 1.5, 2.0],
     "slope_bars": [1, 2, 3],
+    "min_slope_atr": [0.0, 0.03, 0.05, 0.10, 0.15, 0.25],
     "max_trigger_wait_bars": [5, 10, 20, 35, 50],
 }
 
@@ -569,6 +570,7 @@ def auto_tune_strategies(
                     "main_wick_mult": combo["main_wick_mult"],
                     "opp_wick_max": combo["opp_wick_max"],
                     "slope_bars": combo["slope_bars"],
+                    "min_slope_atr": combo["min_slope_atr"],
                     "max_trigger_wait_bars": combo["max_trigger_wait_bars"],
                     "optimal_rr": m["rr_target"],
                     "trades_count": m["total_trades"],

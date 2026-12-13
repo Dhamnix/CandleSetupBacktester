@@ -118,10 +118,34 @@ class TestIndicatorsAndRegistry(unittest.TestCase):
                 "volume": [100.0] * 10,
             }
         )
-        res_g = SetupLongGreenStrategy().generate_signals(df)
-        res_y = SetupLongYellowStrategy().generate_signals(df)
+        res_g = SetupLongGreenStrategy().generate_signals(df, params={"min_slope_atr": 0.0})
+        res_y = SetupLongYellowStrategy().generate_signals(df, params={"min_slope_atr": 0.0})
         self.assertEqual(int(res_g.loc[8, "signal"]), 1)
         self.assertEqual(int(res_y.loc[9, "signal"]), 1)
+
+        # Verify scale-invariant min_slope_atr filter on >= 14 bars (valid ATR)
+        closes20 = [10.0 + 0.2 * i for i in range(20)]
+        opens20 = [c - 0.1 for c in closes20]
+        highs20 = [c + 0.1 for c in closes20]
+        lows20 = [o - 0.1 for o in opens20]
+        opens20[18] = 13.4
+        closes20[18] = 13.6
+        highs20[18] = 13.65
+        lows20[18] = 12.2
+        df20 = pd.DataFrame(
+            {
+                "timestamp": pd.date_range("2025-01-01", periods=20, freq="1h", tz="UTC"),
+                "open": opens20,
+                "high": highs20,
+                "low": lows20,
+                "close": closes20,
+                "volume": [100.0] * 20,
+            }
+        )
+        res_default = SetupLongGreenStrategy().generate_signals(df20)
+        res_strict = SetupLongGreenStrategy().generate_signals(df20, params={"min_slope_atr": 5.0})
+        self.assertEqual(int(res_default.loc[18, "signal"]), 1)
+        self.assertEqual(int(res_strict.loc[18, "signal"]), 0)
 
 
 class TestAgnosticEngineAndServer(unittest.TestCase):

@@ -15,7 +15,9 @@ const TRANSLATIONS = {
     paramMainWick: "main_wick_mult",
     paramOppWick: "opp_wick_max",
     paramSlopeBars: "slope_bars",
+    paramMinSlope: "min_slope_atr",
     paramMaxWait: "max_trigger_wait_bars",
+    thMinSlope: "min_slope",
     autoTuneActiveTitle: "Auto-Tune Grid Active",
     paramFee: "Taker Fee (%)",
     paramMlThresh: "ML Threshold (0.50–0.80)",
@@ -168,7 +170,9 @@ const TRANSLATIONS = {
     paramMainWick: "main_wick_mult",
     paramOppWick: "opp_wick_max",
     paramSlopeBars: "slope_bars",
+    paramMinSlope: "حداقل قدرت شیب (ATR)",
     paramMaxWait: "max_trigger_wait_bars",
+    thMinSlope: "حداقل شیب",
     autoTuneActiveTitle: "جستجوی خودکار پارامترها فعال است",
     paramFee: "کارمزد تیکر (%)",
     paramMlThresh: "آستانه اطمینان ML",
@@ -386,6 +390,7 @@ function applyManualParams(params) {
   if (params.main_wick_mult !== undefined) document.getElementById("mainWickMult").value = params.main_wick_mult;
   if (params.opp_wick_max !== undefined) document.getElementById("oppWickMax").value = params.opp_wick_max;
   if (params.slope_bars !== undefined) document.getElementById("slopeBars").value = params.slope_bars;
+  if (params.min_slope_atr !== undefined) document.getElementById("minSlopeAtr").value = params.min_slope_atr;
   if (params.max_trigger_wait_bars !== undefined) document.getElementById("maxWaitBars").value = params.max_trigger_wait_bars;
   document.getElementById("autoTuneToggle").checked = false;
   syncAutoTuneInputs();
@@ -765,6 +770,7 @@ document.getElementById("backtestForm").addEventListener("submit", async (e) => 
     formData.append("main_wick_mult", document.getElementById("mainWickMult").value);
     formData.append("opp_wick_max", document.getElementById("oppWickMax").value);
     formData.append("slope_bars", document.getElementById("slopeBars").value);
+    formData.append("min_slope_atr", document.getElementById("minSlopeAtr").value);
     formData.append("max_trigger_wait_bars", document.getElementById("maxWaitBars").value);
     formData.append("fee_pct", document.getElementById("feePct").value);
     formData.append("ml_threshold", document.getElementById("mlThreshold").value);
@@ -964,6 +970,7 @@ function renderAutoTuneLab(data) {
           <div class="sm-item"><span class="sm-label">wick_mult</span><span class="sm-val">${bp.main_wick_mult ?? "—"}</span></div>
           <div class="sm-item"><span class="sm-label">opp_max</span><span class="sm-val">${bp.opp_wick_max ?? "—"}</span></div>
           <div class="sm-item"><span class="sm-label">slope</span><span class="sm-val">${bp.slope_bars ?? "—"}</span></div>
+          <div class="sm-item"><span class="sm-label">${t("thMinSlope")}</span><span class="sm-val">${bp.min_slope_atr ?? "—"}</span></div>
           <div class="sm-item"><span class="sm-label">wait_bars</span><span class="sm-val">${bp.max_trigger_wait_bars ?? "—"}</span></div>
           <div class="sm-item"><span class="sm-label">${t("lblOptRR")}</span><span class="sm-val">${m.rr_target}R</span></div>
           <div class="sm-item"><span class="sm-label">${t("lblWinRate")}</span><span class="sm-val">${m.win_rate_pct}%</span></div>
@@ -1001,7 +1008,7 @@ function renderTuneHistoryTable() {
   let filtered = rows.filter((r) => {
     if (sFilter && r.strategy_id !== sFilter) return false;
     if (!q) return true;
-    const blob = `${r.combination_id} ${r.main_wick_mult} ${r.opp_wick_max} ${r.slope_bars} ${r.max_trigger_wait_bars}`.toLowerCase();
+    const blob = `${r.combination_id} ${r.main_wick_mult} ${r.opp_wick_max} ${r.slope_bars} ${r.min_slope_atr ?? ""} ${r.max_trigger_wait_bars}`.toLowerCase();
     return blob.includes(q);
   });
 
@@ -1028,6 +1035,7 @@ function renderTuneHistoryTable() {
         <td class="num-cell">${r.main_wick_mult}</td>
         <td class="num-cell">${r.opp_wick_max}</td>
         <td class="num-cell">${r.slope_bars}</td>
+        <td class="num-cell">${r.min_slope_atr ?? "—"}</td>
         <td class="num-cell">${r.max_trigger_wait_bars}</td>
         <td class="num-cell"><b>${r.optimal_rr}R</b></td>
         <td class="num-cell">${r.trades_count}</td>
@@ -1521,7 +1529,7 @@ async function openCombinationTradesModal(comboRow) {
   const modal = document.getElementById("comboTradesModal");
   document.getElementById("comboModalTitle").textContent = `${t("comboTradesTitle")} — #${comboRow.combination_id} (${stratDisplayName(comboRow.strategy_id, comboRow.strategy_name)})`;
   document.getElementById("comboModalSub").textContent =
-    `wick:${comboRow.main_wick_mult} • opp:${comboRow.opp_wick_max} • slope:${comboRow.slope_bars} • wait:${comboRow.max_trigger_wait_bars} • Opt:${comboRow.optimal_rr}R`;
+    `wick:${comboRow.main_wick_mult} • opp:${comboRow.opp_wick_max} • slope:${comboRow.slope_bars} • min_slope:${comboRow.min_slope_atr ?? "—"} • wait:${comboRow.max_trigger_wait_bars} • Opt:${comboRow.optimal_rr}R`;
 
   const tbody = document.querySelector("#comboTradesTable tbody");
   tbody.innerHTML = `<tr><td colspan="8" style="color:var(--muted);">Loading...</td></tr>`;

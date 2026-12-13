@@ -26,6 +26,7 @@ DEFAULT_SETUP_PARAMS: dict[str, Any] = {
     "main_wick_mult": 2.0,
     "opp_wick_max": 2.0,
     "slope_bars": 1,
+    "min_slope_atr": 0.05,
     "tick_buffer_atr": 0.01,
     "sl_buffer_atr": 0.05,
     "max_trigger_wait_bars": 3,
@@ -80,10 +81,19 @@ def compute_setup_signals(
     out["ema50"] = ema50
     out["ema200"] = ema200
 
-    # SMA7 slope
+    # SMA7 slope & scale-invariant normalized magnitude
     sma7_prev = sma7.shift(int(cfg["slope_bars"]))
-    sma7_slope_up = sma7 > sma7_prev
-    sma7_slope_down = sma7 < sma7_prev
+    sma7_diff = sma7 - sma7_prev
+    safe_atr = atr.replace(0.0, np.nan)
+    norm_slope = sma7_diff.abs() / safe_atr
+    min_slope_atr = float(cfg.get("min_slope_atr", 0.05))
+    slope_mag_ok = (
+        norm_slope >= min_slope_atr
+        if min_slope_atr > 0.0
+        else pd.Series(True, index=out.index)
+    )
+    sma7_slope_up = (sma7_diff > 0.0) & slope_mag_ok
+    sma7_slope_down = (sma7_diff < 0.0) & slope_mag_ok
 
     # Candle anatomy
     body = (close - open_).abs()
@@ -157,7 +167,6 @@ def compute_setup_signals(
 
     # Strategy-specific zero-lookahead custom features (prefixed feat_)
     safe_body = body.replace(0.0, np.nan)
-    safe_atr = atr.replace(0.0, np.nan)
     safe_lw = lower_wick.replace(0.0, np.nan)
     safe_uw = upper_wick.replace(0.0, np.nan)
 
