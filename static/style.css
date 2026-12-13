@@ -565,6 +565,56 @@ input[type="range"]::-webkit-slider-thumb {
 }
 .btn-hero:hover { filter: brightness(1.08); }
 
+/* Real-Time Progress Bar */
+.progress-wrap { width: 100%; display: flex; flex-direction: column; gap: 10px; }
+.progress-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.progress-pct {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent-bright);
+}
+.progress-track {
+  width: 100%;
+  height: 9px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #2563eb, #38bdf8, #10b981);
+  border-radius: 999px;
+  box-shadow: 0 0 12px rgba(59, 130, 246, 0.55);
+  transition: width 0.25s ease;
+}
+
+.best-params-row {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #38bdf8;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.btn-apply-params {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  border-radius: 7px;
+  padding: 5px 11px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  margin-top: 6px;
+  transition: all 0.15s ease;
+}
+.btn-apply-params:hover { background: rgba(16, 185, 129, 0.26); }
+
 /* Final Optimization Verdict Banner */
 .verdict-banner {
   background: linear-gradient(135deg, rgba(17, 21, 32, 0.95), rgba(16, 185, 129, 0.08));

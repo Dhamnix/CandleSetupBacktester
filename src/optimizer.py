@@ -1,28 +1,43 @@
 """
-Strategy-agnostic R:R & Expectancy Sweep + Strategy Leaderboard Ranking Engine
-(R:R 1.0 to 10.0, step 0.25), parallelized via ProcessPoolExecutor.
+Strategy-agnostic R:R & Expectancy Sweep + Advanced Parameter Auto-Tune +
+Strategy Leaderboard Ranking Engine, parallelized via ProcessPoolExecutor.
 """
 
 from __future__ import annotations
 
 from concurrent.futures import ProcessPoolExecutor
+import itertools
 import os
-from typing import Any, Iterable
+import random
+from typing import Any, Callable, Iterable
 
 import numpy as np
 import pandas as pd
 
-from src.backtester import BacktestConfig, compute_metrics, evaluate_fixed_rr_on_trades
+from src.backtester import (
+    BacktestConfig,
+    backtest_strategy_chart,
+    compute_metrics,
+    evaluate_fixed_rr_on_trades,
+)
+from strategies.base_strategy import BaseStrategy
 
 
 DEFAULT_RR_GRID = [round(float(x), 2) for x in np.arange(1.0, 10.01, 0.25)]
+
+AUTO_TUNE_SPACE = {
+    "main_wick_mult": [1.5, 2.0, 2.5, 3.0, 3.5, 4.0],
+    "opp_wick_max": [0.5, 1.0, 1.5, 2.0],
+    "slope_bars": [1, 2, 3],
+    "max_trigger_wait_bars": [5, 10, 15, 25, 35, 50],
+}
 
 
 def compute_fill_rates(
     setups_df: pd.DataFrame,
     strategy_ids: list[str],
 ) -> dict[str, dict[str, float | int]]:
-    """Compute total setups, active fills, invalidated, expired, and fill rate % per strategy."""
+    """Compute total setups, active fills, canceled (SL breached), expired, and fill rate %."""
     stats: dict[str, dict[str, float | int]] = {}
     for sid in strategy_ids:
         sub = (
@@ -32,13 +47,15 @@ def compute_fill_rates(
         )
         total = len(sub)
         active = int((sub["status"] == "active").sum()) if total > 0 else 0
-        invalidated = int((sub["status"] == "invalidated").sum()) if total > 0 else 0
+        canceled = (
+            int((sub["status"] == "CANCELED_SL_BREACHED").sum()) if total > 0 else 0
+        )
         expired = int((sub["status"] == "expired").sum()) if total > 0 else 0
         fill_rate = round((active / total) * 100.0, 2) if total > 0 else 0.0
         stats[sid] = {
             "total_setups": total,
             "active_fills": active,
-            "invalidated": invalidated,
+            "canceled_sl_breached": canceled,
             "expired": expired,
             "trigger_fill_rate_pct": fill_rate,
         }
@@ -67,6 +84,8 @@ def _optimize_single_strategy_worker(
                 "strategy_name": label,
                 "rr_target": float(rr),
                 "total_setups": f_stat["total_setups"],
+                "canceled_sl_breached": f_stat["canceled_sl_breached"],
+                "expired": f_stat["expired"],
                 "trigger_fill_rate_pct": f_stat["trigger_fill_rate_pct"],
                 **m,
             }
@@ -81,6 +100,8 @@ def _optimize_single_strategy_worker(
         opt_dict = {
             "rr_target": 2.0,
             "total_setups": f_stat["total_setups"],
+            "canceled_sl_breached": f_stat["canceled_sl_breached"],
+            "expired": f_stat["expired"],
             "trigger_fill_rate_pct": f_stat["trigger_fill_rate_pct"],
             "total_trades": 0,
             "wins": 0,
@@ -104,6 +125,8 @@ def _optimize_single_strategy_worker(
         opt_dict = {
             "rr_target": float(best["rr_target"]),
             "total_setups": int(best["total_setups"]),
+            "canceled_sl_breached": int(best["canceled_sl_breached"]),
+            "expired": int(best["expired"]),
             "trigger_fill_rate_pct": float(best["trigger_fill_rate_pct"]),
             "total_trades": int(best["total_trades"]),
             "wins": int(best["wins"]),
@@ -166,9 +189,163 @@ def optimize_strategies(
     return pd.DataFrame(rows), optimal_by_strategy
 
 
+def _sample_auto_tune_combos(
+    baseline_params: dict[str, Any],
+    max_combos: int = 60,
+    seed: int = 42,
+) -> list[dict[str, Any]]:
+    """Generate a deterministic sample of parameter combinations including baseline."""
+    keys = list(AUTO_TUNE_SPACE.keys())
+    all_tuples = list(itertools.product(*(AUTO_TUNE_SPACE[k] for k in keys)))
+    rng = random.Random(seed)
+    if len(all_tuples) > max_combos:
+        sampled = rng.sample(all_tuples, max_combos - 1)
+    else:
+        sampled = all_tuples
+
+    combos = [dict(zip(keys, tup)) for tup in sampled]
+    base_combo = {k: baseline_params.get(k, AUTO_TUNE_SPACE[k][0]) for k in keys}
+    if base_combo not in combos:
+        combos.insert(0, base_combo)
+    return combos
+
+
+def _auto_tune_combo_worker(
+    task: tuple[
+        dict[str, Any],
+        dict[tuple[str, str], pd.DataFrame],
+        list[tuple[str, type[BaseStrategy], dict[str, Any]]],
+        BacktestConfig,
+        list[float],
+        int,
+    ],
+) -> tuple[dict[str, Any], dict[str, dict]]:
+    """
+    Top-level picklable worker: evaluates one parameter combo across all charts
+    and all strategies, returning per-strategy optimal R:R & metrics for that combo.
+    """
+    combo, raw_charts, strat_specs, bt_cfg, rr_list, min_trades = task
+    out_by_sid: dict[str, dict] = {}
+
+    for sid, strat_cls, base_params in strat_specs:
+        strat = strat_cls()
+        merged_params = {**base_params}
+        for k, v in combo.items():
+            if k in merged_params:
+                merged_params[k] = v
+
+        t_frames = []
+        s_frames = []
+        custom_cols = strat.get_custom_feature_names()
+        for (sym, tf), raw_df in raw_charts.items():
+            enriched = strat.generate_signals(raw_df, params=merged_params)
+            t_df, s_df = backtest_strategy_chart(
+                enriched_df=enriched,
+                strategy_id=sid,
+                symbol=sym,
+                timeframe=tf,
+                config=bt_cfg,
+                custom_feature_cols=custom_cols,
+            )
+            if not t_df.empty:
+                t_frames.append(t_df)
+            if not s_df.empty:
+                s_frames.append(s_df)
+
+        strat_trades = (
+            pd.concat(t_frames, ignore_index=True) if t_frames else pd.DataFrame()
+        )
+        strat_setups = (
+            pd.concat(s_frames, ignore_index=True) if s_frames else pd.DataFrame()
+        )
+        f_stat = compute_fill_rates(strat_setups, [sid])[sid]
+        _, _, opt_dict = _optimize_single_strategy_worker(
+            (sid, strat.name, strat_trades, f_stat, rr_list, bt_cfg, min_trades)
+        )
+        out_by_sid[sid] = opt_dict
+
+    return combo, out_by_sid
+
+
+def auto_tune_strategies(
+    raw_charts: dict[tuple[str, str], pd.DataFrame],
+    strategies: dict[str, BaseStrategy],
+    base_params_by_strategy: dict[str, dict[str, Any]],
+    bt_cfg: BacktestConfig,
+    max_combos: int = 60,
+    min_trades: int = 15,
+    progress_cb: Callable[[int, int], None] | None = None,
+) -> tuple[dict[str, dict[str, Any]], dict[str, dict]]:
+    """
+    Parallel randomized grid search across parameter ranges for each strategy
+    independently. Returns (best_params_by_strategy, best_opt_metrics_by_strategy).
+    """
+    first_sid = next(iter(strategies.keys()))
+    combos = _sample_auto_tune_combos(
+        base_params_by_strategy.get(first_sid, {}), max_combos=max_combos
+    )
+    strat_specs = [
+        (sid, type(strat), base_params_by_strategy.get(sid, strat.get_default_params()))
+        for sid, strat in strategies.items()
+    ]
+
+    tasks = [
+        (combo, raw_charts, strat_specs, bt_cfg, DEFAULT_RR_GRID, min_trades)
+        for combo in combos
+    ]
+
+    best_score: dict[str, tuple[float, float, float]] = {
+        sid: (-1e9, -1e9, -1e9) for sid in strategies
+    }
+    best_params: dict[str, dict[str, Any]] = {
+        sid: dict(combos[0]) for sid in strategies
+    }
+    best_metrics: dict[str, dict] = {}
+
+    cpu_n = os.cpu_count() or 1
+    workers = min(cpu_n, len(tasks))
+
+    if len(tasks) == 1:
+        results_iter = [_auto_tune_combo_worker(tasks[0])]
+        for idx, (combo, res_by_sid) in enumerate(results_iter, start=1):
+            for sid, m in res_by_sid.items():
+                sc = (m["net_r_total"], m["expectancy_r"], m["win_rate_pct"])
+                if sid not in best_metrics or sc > best_score[sid]:
+                    best_score[sid] = sc
+                    best_params[sid] = dict(combo)
+                    best_metrics[sid] = m
+            if progress_cb:
+                progress_cb(idx, len(tasks))
+    else:
+        with ProcessPoolExecutor(max_workers=workers) as executor:
+            for idx, (combo, res_by_sid) in enumerate(
+                executor.map(_auto_tune_combo_worker, tasks), start=1
+            ):
+                for sid, m in res_by_sid.items():
+                    sc = (m["net_r_total"], m["expectancy_r"], m["win_rate_pct"])
+                    if sid not in best_metrics or sc > best_score[sid]:
+                        best_score[sid] = sc
+                        best_params[sid] = dict(combo)
+                        best_metrics[sid] = m
+                if progress_cb:
+                    progress_cb(idx, len(tasks))
+
+    # Merge best combo into each strategy's full default params
+    full_best_params: dict[str, dict[str, Any]] = {}
+    for sid, strat in strategies.items():
+        base = dict(base_params_by_strategy.get(sid, strat.get_default_params()))
+        for k, v in best_params[sid].items():
+            if k in base:
+                base[k] = v
+        full_best_params[sid] = base
+
+    return full_best_params, best_metrics
+
+
 def build_strategy_leaderboard(
     optimal_by_strategy: dict[str, dict],
     strategies_meta: dict[str, dict[str, Any]],
+    best_params_by_strategy: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict]:
     """Rank all tested strategies head-to-head by Net Profit (R) and Expectancy."""
     entries = []
@@ -180,6 +357,7 @@ def build_strategy_leaderboard(
                 "name": meta.get("name", sid),
                 "group": meta.get("group", "general"),
                 "color": meta.get("color", "#3b82f6"),
+                "best_params": (best_params_by_strategy or {}).get(sid),
                 **metrics,
             }
         )
@@ -195,13 +373,16 @@ def build_strategy_leaderboard(
 def compute_final_optimization_summary(
     optimal_by_strategy: dict[str, dict],
     strategies_meta: dict[str, dict[str, Any]],
+    best_params_by_strategy: dict[str, dict[str, Any]] | None = None,
 ) -> dict:
     """
     Compute the post-backtest Average Optimal R:R for Maximum Profit,
     #1 Winning Strategy, Combined Max Net Profit (R), and Combined Win Rate (%).
     """
     strategy_ids = list(optimal_by_strategy.keys())
-    leaderboard = build_strategy_leaderboard(optimal_by_strategy, strategies_meta)
+    leaderboard = build_strategy_leaderboard(
+        optimal_by_strategy, strategies_meta, best_params_by_strategy
+    )
     winner = leaderboard[0] if leaderboard else None
 
     active_ids = [
@@ -241,6 +422,9 @@ def compute_final_optimization_summary(
     total_wins_all = sum(
         optimal_by_strategy[sid].get("wins", 0) for sid in strategy_ids
     )
+    total_canceled_all = sum(
+        optimal_by_strategy[sid].get("canceled_sl_breached", 0) for sid in strategy_ids
+    )
     combined_net_r = round(
         sum(optimal_by_strategy[sid].get("net_r_total", 0.0) for sid in strategy_ids),
         2,
@@ -259,7 +443,9 @@ def compute_final_optimization_summary(
             "net_r": optimal_by_strategy[sid].get("net_r_total", 0.0),
             "expectancy_r": optimal_by_strategy[sid].get("expectancy_r", 0.0),
             "trades": optimal_by_strategy[sid].get("total_trades", 0),
+            "canceled_sl_breached": optimal_by_strategy[sid].get("canceled_sl_breached", 0),
             "profitable": sid in profitable_ids,
+            "best_params": (best_params_by_strategy or {}).get(sid),
         }
         for sid in strategy_ids
     }
@@ -272,6 +458,7 @@ def compute_final_optimization_summary(
         "combined_net_r": combined_net_r,
         "combined_win_rate_pct": combined_win_rate_pct,
         "total_active_trades": total_trades_all,
+        "total_canceled_sl_breached": total_canceled_all,
         "winner": winner,
         "leaderboard": leaderboard,
         "per_strategy_best_rr": per_strategy,

@@ -20,6 +20,7 @@ const TRANSLATIONS = {
     paramMlThresh: "ML Threshold (0.50–0.80)",
     paramMlModel: "ML Model",
     forceRefreshLabel: "Force Re-Download",
+    autoTuneLabel: "Advanced Parameter Auto-Tune (Grid/Random Search)",
     runBtn: "Run Backtest & Train ML",
     runningBtn: "Running Parallel Pipeline...",
     ccxtReady: "CCXT Ready",
@@ -56,6 +57,7 @@ const TRANSLATIONS = {
     thRank: "Rank",
     thStrategy: "Strategy",
     thSetups: "Setups",
+    thCanceled: "Canceled (SL Pre-Trigger)",
     thFillRate: "Fill Rate",
     thActive: "Active",
     thOptRR: "Opt R:R",
@@ -92,6 +94,8 @@ const TRANSLATIONS = {
     lblNetProfit: "Net Profit (R)",
     lblExpectancy: "Expectancy",
     lblMlBoost: "ML Win Boost",
+    applyBestParams: "Apply Best Params",
+    appliedParamsMsg: "Applied winning strategy parameters to sidebar!",
     chartAvgVsOpt: "Avg Max R:R (MFE) vs. Optimal Target R:R",
     chartExpPerStrat: "Mathematical Expectancy (R) per Strategy",
     chartMfeDist: "Max R:R (MFE) Distribution Before SL",
@@ -128,6 +132,7 @@ const TRANSLATIONS = {
     paramMlThresh: "آستانه اطمینان ML",
     paramMlModel: "مدل یادگیری ماشین",
     forceRefreshLabel: "دانلود مجدد داده‌ها",
+    autoTuneLabel: "تست پیشرفته و بهینه‌سازی خودکار پارامترها",
     runBtn: "اجرای بکتست و آموزش هوش مصنوعی",
     runningBtn: "در حال اجرای موازی...",
     ccxtReady: "CCXT آماده",
@@ -164,6 +169,7 @@ const TRANSLATIONS = {
     thRank: "رتبه",
     thStrategy: "استراتژی",
     thSetups: "کل ستاپ‌ها",
+    thCanceled: "لغو (SL پیش از ورود)",
     thFillRate: "نرخ فعال‌سازی",
     thActive: "معاملات فعال",
     thOptRR: "R:R بهینه",
@@ -200,6 +206,8 @@ const TRANSLATIONS = {
     lblNetProfit: "سود خالص (R)",
     lblExpectancy: "امید ریاضی",
     lblMlBoost: "بهبود وین‌ریت با ML",
+    applyBestParams: "اعمال بهترین پارامترها",
+    appliedParamsMsg: "بهترین پارامترهای استراتژی برتر در پنل اعمال شد!",
     chartAvgVsOpt: "میانگین Max R:R (MFE) در برابر R:R بهینه",
     chartExpPerStrat: "امید ریاضی هر معامله (R) به تفکیک استراتژی",
     chartMfeDist: "توزیع Max R:R (MFE) پیش از حد ضرر",
@@ -509,6 +517,25 @@ function setupControls() {
   });
 }
 
+function updateProgressUI(pct, message) {
+  document.getElementById("progressBarFill").style.width = `${pct}%`;
+  document.getElementById("progressPct").textContent = `${pct}%`;
+  if (message) {
+    document.getElementById("progressStageText").textContent = message;
+  }
+}
+
+function applyBestParamsToSidebar(params) {
+  if (!params) return;
+  if (params.main_wick_mult !== undefined) document.getElementById("mainWickMult").value = params.main_wick_mult;
+  if (params.opp_wick_max !== undefined) document.getElementById("oppWickMax").value = params.opp_wick_max;
+  if (params.slope_bars !== undefined) document.getElementById("slopeBars").value = params.slope_bars;
+  if (params.max_trigger_wait_bars !== undefined) document.getElementById("maxWaitBars").value = params.max_trigger_wait_bars;
+  const warnBanner = document.getElementById("warningBanner");
+  warnBanner.textContent = t("appliedParamsMsg");
+  warnBanner.classList.remove("hidden");
+}
+
 document.getElementById("backtestForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const runBtn = document.getElementById("runBtn");
@@ -520,6 +547,7 @@ document.getElementById("backtestForm").addEventListener("submit", async (e) => 
 
   errBanner.classList.add("hidden");
   warnBanner.classList.add("hidden");
+  updateProgressUI(2, t("loadingTitle"));
   loading.classList.remove("hidden");
   btnSpinner.classList.remove("hidden");
   btnLabel.textContent = t("runningBtn");
@@ -557,16 +585,39 @@ document.getElementById("backtestForm").addEventListener("submit", async (e) => 
     formData.append("ml_threshold", document.getElementById("mlThreshold").value);
     formData.append("ml_model_type", document.getElementById("mlModelType").value);
     formData.append("force_refresh", document.getElementById("forceRefresh").checked);
+    formData.append("auto_tune", document.getElementById("autoTuneToggle").checked);
 
     const files = document.getElementById("customFiles").files;
     for (const file of files) {
       formData.append("custom_files", file);
     }
 
-    const resp = await fetch("/api/run-backtest", { method: "POST", body: formData });
-    const data = await resp.json();
-    if (!resp.ok) {
-      throw new Error(data.detail || "Backtest request failed");
+    const startResp = await fetch("/api/start-backtest", { method: "POST", body: formData });
+    const startData = await startResp.json();
+    if (!startResp.ok) {
+      throw new Error(startData.detail || "Failed to start backtest job");
+    }
+
+    const jobId = startData.job_id;
+    let data = null;
+
+    while (true) {
+      await new Promise((r) => setTimeout(r, 400));
+      const progResp = await fetch(`/api/progress/${jobId}`);
+      const prog = await progResp.json();
+      if (!progResp.ok) {
+        throw new Error(prog.detail || "Progress polling failed");
+      }
+      const msg = currentLang === "fa" ? prog.message_fa : prog.message_en;
+      updateProgressUI(prog.percent ?? 0, msg);
+
+      if (prog.status === "done") {
+        data = prog.result;
+        break;
+      }
+      if (prog.status === "error") {
+        throw new Error(prog.error || "Backtest job failed");
+      }
     }
 
     if (data.warnings && data.warnings.length > 0) {
@@ -624,6 +675,7 @@ function renderVerdictBanner(data) {
         <span class="verdict-stat-label">${t("verdictWinner")}</span>
         <span class="verdict-stat-val" style="color:${winner.color};font-size:17px;">🏆 ${stratDisplayName(winner.strategy_id, winner.name)}</span>
         <span class="verdict-stat-sub ltr-num">Opt ${winner.rr_target}R • ${winner.net_r_total >= 0 ? "+" : ""}${winner.net_r_total}R (${winner.expectancy_r >= 0 ? "+" : ""}${winner.expectancy_r}R/trade)</span>
+        ${winner.best_params ? `<button type="button" id="applyBestParamsBtn" class="btn-apply-params">${t("applyBestParams")}</button>` : ""}
       </div>`
     : "";
 
@@ -647,6 +699,11 @@ function renderVerdictBanner(data) {
       </div>
     </div>
   `;
+
+  const applyBtn = document.getElementById("applyBestParamsBtn");
+  if (applyBtn && winner && winner.best_params) {
+    applyBtn.addEventListener("click", () => applyBestParamsToSidebar(winner.best_params));
+  }
 }
 
 function renderScorecardGrid(data) {
@@ -698,6 +755,7 @@ function renderScorecardGrid(data) {
             <span class="sm-val" style="color:#60a5fa">${mlBoost}</span>
           </div>
         </div>
+        ${s.best_params ? `<div class="best-params-row">wick:${s.best_params.main_wick_mult} • opp:${s.best_params.opp_wick_max} • slope:${s.best_params.slope_bars} • wait:${s.best_params.max_trigger_wait_bars} • Opt:${m.rr_target}R</div>` : ""}
       </div>`;
     })
     .join("");
@@ -750,6 +808,7 @@ function renderFilteredViews(data) {
         <td><b>${rankStr}</b></td>
         <td>${strategyBadgeHtml(dName, r.color)}</td>
         <td>${r.total_setups}</td>
+        <td>${r.canceled_sl_breached ?? 0}</td>
         <td>${r.trigger_fill_rate_pct}%</td>
         <td>${r.total_trades}</td>
         <td><b>${r.rr_target}R</b></td>

@@ -1,16 +1,24 @@
 """
 Lightweight FastAPI web server for CandleSetupBacktester.
-Serves static/index.html and exposes /api/strategies, /api/config, and
-/api/run-backtest using dynamic strategy auto-discovery + parallel execution.
+Exposes:
+  - GET  /
+  - GET  /api/strategies
+  - GET  /api/config
+  - POST /api/run-backtest        (synchronous execution)
+  - POST /api/start-backtest      (async background job returning job_id)
+  - GET  /api/progress/{job_id}   (live percentage progress & final result)
 """
 
 from __future__ import annotations
 
+import io
 import json
 import os
 from pathlib import Path
+import threading
 import time
-from typing import Annotated, Any
+from typing import Annotated, Any, Callable
+import uuid
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
@@ -33,6 +41,7 @@ from src.data_fetcher import (
 )
 from src.ml_pipeline import MLPipelineResult, run_per_strategy_walk_forward_ml
 from src.optimizer import (
+    auto_tune_strategies,
     compute_final_optimization_summary,
     optimize_strategies,
 )
@@ -49,8 +58,32 @@ MFE_BIN_LABELS = [
     "5–6R", "6–7R", "7–8R", "8–9R", "9–10R", "10R+",
 ]
 
-app = FastAPI(title="CandleSetupBacktester API", version="3.0.0")
+app = FastAPI(title="CandleSetupBacktester API", version="3.1.0")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+JOBS: dict[str, dict[str, Any]] = {}
+JOBS_LOCK = threading.Lock()
+
+
+def _set_job_progress(
+    job_id: str | None,
+    percent: int,
+    stage: str,
+    message_en: str,
+    message_fa: str,
+) -> None:
+    if not job_id:
+        return
+    with JOBS_LOCK:
+        if job_id in JOBS:
+            JOBS[job_id].update(
+                {
+                    "percent": int(max(0, min(100, percent))),
+                    "stage": stage,
+                    "message_en": message_en,
+                    "message_fa": message_fa,
+                }
+            )
 
 
 def _compute_mfe_bins(max_rr_values: np.ndarray) -> dict[str, list]:
@@ -60,83 +93,60 @@ def _compute_mfe_bins(max_rr_values: np.ndarray) -> dict[str, list]:
     return {"labels": MFE_BIN_LABELS, "counts": [int(c) for c in counts]}
 
 
-@app.get("/")
-async def serve_index() -> FileResponse:
-    return FileResponse(str(STATIC_DIR / "index.html"))
-
-
-@app.get("/api/strategies")
-async def get_strategies() -> JSONResponse:
-    return JSONResponse({"strategies": list_strategies_metadata()})
-
-
-@app.get("/api/config")
-async def get_config() -> JSONResponse:
-    return JSONResponse(
-        {
-            "top_10_coins": TOP_10_COINS,
-            "supported_timeframes": SUPPORTED_TIMEFRAMES,
-            "strategies": list_strategies_metadata(),
-            "defaults": {
-                "symbols": ["BTC/USDT", "ETH/USDT", "SOL/USDT"],
-                "timeframes": ["1h", "4h"],
-                "days": 90,
-                "main_wick_mult": 2.0,
-                "opp_wick_max": 2.0,
-                "slope_bars": 1,
-                "max_trigger_wait_bars": 3,
-                "fee_pct": 0.05,
-                "ml_threshold": 0.55,
-                "ml_model_type": "lightgbm",
-            },
-        }
-    )
-
-
-@app.post("/api/run-backtest")
-async def run_backtest_endpoint(
-    symbols: Annotated[str, Form()] = '["BTC/USDT","ETH/USDT","SOL/USDT"]',
-    timeframes: Annotated[str, Form()] = '["1h","4h"]',
-    strategy_ids: Annotated[str, Form()] = "",
-    days: Annotated[int, Form()] = 90,
-    main_wick_mult: Annotated[float, Form()] = 2.0,
-    opp_wick_max: Annotated[float, Form()] = 2.0,
-    slope_bars: Annotated[int, Form()] = 1,
-    max_trigger_wait_bars: Annotated[int, Form()] = 3,
-    fee_pct: Annotated[float, Form()] = 0.05,
-    ml_threshold: Annotated[float, Form()] = 0.55,
-    ml_model_type: Annotated[str, Form()] = "lightgbm",
-    force_refresh: Annotated[bool, Form()] = False,
-    custom_files: list[UploadFile] = File(default=[]),
-) -> JSONResponse:
+def _execute_pipeline_core(
+    *,
+    symbols: str,
+    timeframes: str,
+    strategy_ids: str,
+    days: int,
+    main_wick_mult: float,
+    opp_wick_max: float,
+    slope_bars: int,
+    max_trigger_wait_bars: int,
+    fee_pct: float,
+    ml_threshold: float,
+    ml_model_type: str,
+    force_refresh: bool,
+    auto_tune: bool,
+    uploaded_csv_blobs: list[tuple[str, bytes]],
+    job_id: str | None = None,
+) -> dict[str, Any]:
     t_start = time.perf_counter()
 
+    _set_job_progress(
+        job_id, 5, "parse", "Validating configuration & strategies...", "در حال بررسی تنظیمات و استراتژی‌ها..."
+    )
     try:
         symbol_list: list[str] = json.loads(symbols)
         tf_list: list[str] = json.loads(timeframes)
         requested_sids: list[str] = json.loads(strategy_ids) if strategy_ids.strip() else []
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Invalid JSON input: {exc}")
+        raise ValueError(f"Invalid JSON input: {exc}")
 
     registry = discover_strategies()
     if not registry:
-        raise HTTPException(status_code=500, detail="No strategies discovered in strategies/.")
+        raise RuntimeError("No strategies discovered in strategies/.")
 
     if requested_sids:
-        selected_strategies = {
-            sid: registry[sid] for sid in requested_sids if sid in registry
-        }
+        selected_strategies = {sid: registry[sid] for sid in requested_sids if sid in registry}
     else:
         selected_strategies = dict(registry)
 
     if not selected_strategies:
-        raise HTTPException(status_code=400, detail="Select at least one valid strategy.")
+        raise ValueError("Select at least one valid strategy.")
 
     days = max(7, min(365, int(days)))
     ml_threshold = round(max(0.50, min(0.80, float(ml_threshold))), 2)
     fee_rate = max(0.0, float(fee_pct)) / 100.0
 
     # 1. Multithreaded Data Fetching
+    _set_job_progress(
+        job_id,
+        15,
+        "fetch",
+        f"Fetching OHLCV candles for {len(symbol_list)}×{len(tf_list)} charts...",
+        f"در حال دریافت کندل‌ها برای {len(symbol_list)}×{len(tf_list)} چارت...",
+    )
     fetcher = DataFetcher(data_dir=BASE_DIR / "data")
     pairs = [(sym, tf) for sym in symbol_list for tf in tf_list]
     raw_charts, warnings = fetcher.fetch_pairs_parallel(
@@ -146,22 +156,18 @@ async def run_backtest_endpoint(
         max_workers=8,
     )
 
-    for up in custom_files:
-        if not up.filename:
-            continue
+    for filename, blob in uploaded_csv_blobs:
         try:
-            key, df = parse_ohlcv_csv(up.file, up.filename)
+            key, df = parse_ohlcv_csv(io.BytesIO(blob), filename)
             raw_charts[key] = df
         except Exception as exc:
-            warnings.append(f"Skipped CSV {up.filename}: {exc}")
+            warnings.append(f"Skipped CSV {filename}: {exc}")
 
     if not raw_charts:
-        raise HTTPException(
-            status_code=400,
-            detail="No OHLCV data could be loaded. Select at least one symbol & timeframe or upload a valid CSV.",
+        raise ValueError(
+            "No OHLCV data could be loaded. Select at least one symbol & timeframe or upload a valid CSV."
         )
 
-    # Build per-strategy parameter overrides (only overriding keys a strategy supports)
     global_overrides: dict[str, Any] = {
         "main_wick_mult": float(main_wick_mult),
         "opp_wick_max": float(opp_wick_max),
@@ -177,24 +183,72 @@ async def run_backtest_endpoint(
                 merged[k] = v
         params_by_strategy[sid] = merged
 
-    # 2. Multiprocessing (Strategy × Symbol × Timeframe) Backtesting
     bt_cfg = BacktestConfig(fee_rate=fee_rate)
+    best_params_by_strategy: dict[str, dict[str, Any]] | None = None
+
+    # 2. Optional Advanced Auto-Tune Parameter Search
+    if auto_tune:
+        _set_job_progress(
+            job_id,
+            35,
+            "autotune",
+            "Running Advanced Parameter Auto-Tune (ProcessPoolExecutor)...",
+            "در حال اجرای بهینه‌سازی خودکار پارامترها روی هسته‌های CPU...",
+        )
+
+        def _tune_progress(done: int, total: int) -> None:
+            pct = 35 + int(35 * (done / max(1, total)))
+            _set_job_progress(
+                job_id,
+                pct,
+                "autotune",
+                f"Auto-Tuning parameters ({done}/{total} combinations)...",
+                f"بهینه‌سازی خودکار پارامترها ({done} از {total} ترکیب)...",
+            )
+
+        best_params_by_strategy, _ = auto_tune_strategies(
+            raw_charts=raw_charts,
+            strategies=selected_strategies,
+            base_params_by_strategy=params_by_strategy,
+            bt_cfg=bt_cfg,
+            max_combos=60,
+            min_trades=15,
+            progress_cb=_tune_progress,
+        )
+        run_params = best_params_by_strategy
+    else:
+        run_params = params_by_strategy
+
+    # 3. Multiprocessing (Strategy × Symbol × Timeframe) Backtesting
+    _set_job_progress(
+        job_id,
+        72,
+        "backtest",
+        "Running multiprocessing pending-trigger & MFE backtests...",
+        "در حال اجرای بکتست موازی سفارش‌های شرطی و MFE...",
+    )
     active_trades, setups_df = run_parallel_backtest(
         raw_charts=raw_charts,
         strategies=selected_strategies,
-        params_by_strategy=params_by_strategy,
+        params_by_strategy=run_params,
         bt_cfg=bt_cfg,
     )
     if active_trades.empty:
-        raise HTTPException(
-            status_code=400,
-            detail="No active triggered trades were generated for the selected range/parameters.",
+        raise ValueError(
+            "No active triggered trades were generated for the selected range/parameters."
         )
 
     strategies_meta = {sid: strat.to_metadata() for sid, strat in selected_strategies.items()}
     selected_sids = list(selected_strategies.keys())
 
-    # 3. Multiprocessing R:R Optimization & Leaderboard Ranking
+    # 4. Multiprocessing R:R Optimization & Leaderboard
+    _set_job_progress(
+        job_id,
+        82,
+        "optimize",
+        "Optimizing R:R (1.0–10.0) & ranking Strategy Leaderboard...",
+        "در حال بهینه‌سازی R:R (۱ تا ۱۰) و رتبه‌بندی استراتژی‌ها...",
+    )
     opt_df, optimal_by_strategy = optimize_strategies(
         active_trades=active_trades,
         setups_df=setups_df,
@@ -206,6 +260,7 @@ async def run_backtest_endpoint(
     optimization_summary = compute_final_optimization_summary(
         optimal_by_strategy=optimal_by_strategy,
         strategies_meta=strategies_meta,
+        best_params_by_strategy=best_params_by_strategy,
     )
 
     opt_rr_map = {sid: optimal_by_strategy[sid]["rr_target"] for sid in selected_sids}
@@ -213,7 +268,14 @@ async def run_backtest_endpoint(
         active_trades, target_rr=opt_rr_map, fee_rate=bt_cfg.fee_rate
     )
 
-    # 4. Multiprocessing Independent ML Pipelines (one per strategy)
+    # 5. Multiprocessing Independent ML Pipelines
+    _set_job_progress(
+        job_id,
+        90,
+        "ml",
+        f"Training independent Walk-Forward ML models ({ml_model_type})...",
+        f"در حال آموزش مدل‌های مستقل هوش مصنوعی ({ml_model_type})...",
+    )
     thresholds = tuple(sorted({0.50, 0.55, 0.60, ml_threshold}))
     ml_by_strategy, ml_warnings = run_per_strategy_walk_forward_ml(
         evaluated_trades=evaluated,
@@ -227,7 +289,6 @@ async def run_backtest_endpoint(
     )
     warnings.extend(ml_warnings)
 
-    # Build per-strategy isolated payloads
     strategies_payload: dict[str, dict] = {}
     oos_frames_for_log: list[pd.DataFrame] = []
 
@@ -328,6 +389,7 @@ async def run_backtest_endpoint(
 
         strategies_payload[sid] = {
             **meta,
+            "best_params": (best_params_by_strategy or {}).get(sid),
             "metrics": {
                 **strat_opt,
                 "ml_boost_pct": ml_boost_pct,
@@ -385,20 +447,178 @@ async def run_backtest_endpoint(
         f"{elapsed:.2f}s using {cpu_cores} CPU cores"
     )
     print(f"[Pipeline] {summary_log}")
+    _set_job_progress(job_id, 100, "done", "Complete!", "تکمیل شد!")
 
+    return {
+        "strategies": strategies_payload,
+        "optimization_summary": optimization_summary,
+        "auto_tuned": auto_tune,
+        "mfe_bin_labels": MFE_BIN_LABELS,
+        "trade_log": trade_log,
+        "warnings": warnings,
+        "execution_stats": {
+            "elapsed_seconds": elapsed,
+            "charts_count": len(raw_charts),
+            "strategies_count": len(selected_sids),
+            "cpu_cores": cpu_cores,
+            "summary_log": summary_log,
+        },
+    }
+
+
+@app.get("/")
+async def serve_index() -> FileResponse:
+    return FileResponse(str(STATIC_DIR / "index.html"))
+
+
+@app.get("/api/strategies")
+async def get_strategies() -> JSONResponse:
+    return JSONResponse({"strategies": list_strategies_metadata()})
+
+
+@app.get("/api/config")
+async def get_config() -> JSONResponse:
     return JSONResponse(
         {
-            "strategies": strategies_payload,
-            "optimization_summary": optimization_summary,
-            "mfe_bin_labels": MFE_BIN_LABELS,
-            "trade_log": trade_log,
-            "warnings": warnings,
-            "execution_stats": {
-                "elapsed_seconds": elapsed,
-                "charts_count": len(raw_charts),
-                "strategies_count": len(selected_sids),
-                "cpu_cores": cpu_cores,
-                "summary_log": summary_log,
+            "top_10_coins": TOP_10_COINS,
+            "supported_timeframes": SUPPORTED_TIMEFRAMES,
+            "strategies": list_strategies_metadata(),
+            "defaults": {
+                "symbols": ["BTC/USDT", "ETH/USDT", "SOL/USDT"],
+                "timeframes": ["1h", "4h"],
+                "days": 90,
+                "main_wick_mult": 2.0,
+                "opp_wick_max": 2.0,
+                "slope_bars": 1,
+                "max_trigger_wait_bars": 3,
+                "fee_pct": 0.03,
+                "ml_threshold": 0.55,
+                "ml_model_type": "lightgbm",
+                "auto_tune": False,
             },
         }
     )
+
+
+@app.post("/api/run-backtest")
+async def run_backtest_endpoint(
+    symbols: Annotated[str, Form()] = '["BTC/USDT","ETH/USDT","SOL/USDT"]',
+    timeframes: Annotated[str, Form()] = '["1h","4h"]',
+    strategy_ids: Annotated[str, Form()] = "",
+    days: Annotated[int, Form()] = 90,
+    main_wick_mult: Annotated[float, Form()] = 2.0,
+    opp_wick_max: Annotated[float, Form()] = 2.0,
+    slope_bars: Annotated[int, Form()] = 1,
+    max_trigger_wait_bars: Annotated[int, Form()] = 3,
+    fee_pct: Annotated[float, Form()] = 0.03,
+    ml_threshold: Annotated[float, Form()] = 0.55,
+    ml_model_type: Annotated[str, Form()] = "lightgbm",
+    force_refresh: Annotated[bool, Form()] = False,
+    auto_tune: Annotated[bool, Form()] = False,
+    custom_files: list[UploadFile] = File(default=[]),
+) -> JSONResponse:
+    blobs = [(up.filename, await up.read()) for up in custom_files if up.filename]
+    try:
+        result = _execute_pipeline_core(
+            symbols=symbols,
+            timeframes=timeframes,
+            strategy_ids=strategy_ids,
+            days=days,
+            main_wick_mult=main_wick_mult,
+            opp_wick_max=opp_wick_max,
+            slope_bars=slope_bars,
+            max_trigger_wait_bars=max_trigger_wait_bars,
+            fee_pct=fee_pct,
+            ml_threshold=ml_threshold,
+            ml_model_type=ml_model_type,
+            force_refresh=force_refresh,
+            auto_tune=auto_tune,
+            uploaded_csv_blobs=blobs,
+        )
+        return JSONResponse(result)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.post("/api/start-backtest")
+async def start_backtest_endpoint(
+    symbols: Annotated[str, Form()] = '["BTC/USDT","ETH/USDT","SOL/USDT"]',
+    timeframes: Annotated[str, Form()] = '["1h","4h"]',
+    strategy_ids: Annotated[str, Form()] = "",
+    days: Annotated[int, Form()] = 90,
+    main_wick_mult: Annotated[float, Form()] = 2.0,
+    opp_wick_max: Annotated[float, Form()] = 2.0,
+    slope_bars: Annotated[int, Form()] = 1,
+    max_trigger_wait_bars: Annotated[int, Form()] = 3,
+    fee_pct: Annotated[float, Form()] = 0.03,
+    ml_threshold: Annotated[float, Form()] = 0.55,
+    ml_model_type: Annotated[str, Form()] = "lightgbm",
+    force_refresh: Annotated[bool, Form()] = False,
+    auto_tune: Annotated[bool, Form()] = False,
+    custom_files: list[UploadFile] = File(default=[]),
+) -> JSONResponse:
+    blobs = [(up.filename, await up.read()) for up in custom_files if up.filename]
+    job_id = uuid.uuid4().hex[:12]
+    with JOBS_LOCK:
+        JOBS[job_id] = {
+            "status": "running",
+            "percent": 0,
+            "stage": "init",
+            "message_en": "Starting pipeline...",
+            "message_fa": "در حال شروع پایپ‌لاین...",
+            "result": None,
+            "error": None,
+        }
+
+    def _worker() -> None:
+        try:
+            res = _execute_pipeline_core(
+                symbols=symbols,
+                timeframes=timeframes,
+                strategy_ids=strategy_ids,
+                days=days,
+                main_wick_mult=main_wick_mult,
+                opp_wick_max=opp_wick_max,
+                slope_bars=slope_bars,
+                max_trigger_wait_bars=max_trigger_wait_bars,
+                fee_pct=fee_pct,
+                ml_threshold=ml_threshold,
+                ml_model_type=ml_model_type,
+                force_refresh=force_refresh,
+                auto_tune=auto_tune,
+                uploaded_csv_blobs=blobs,
+                job_id=job_id,
+            )
+            with JOBS_LOCK:
+                JOBS[job_id]["status"] = "done"
+                JOBS[job_id]["percent"] = 100
+                JOBS[job_id]["result"] = res
+        except Exception as exc:
+            with JOBS_LOCK:
+                JOBS[job_id]["status"] = "error"
+                JOBS[job_id]["error"] = str(exc)
+
+    threading.Thread(target=_worker, daemon=True).start()
+    return JSONResponse({"job_id": job_id})
+
+
+@app.get("/api/progress/{job_id}")
+async def get_progress_endpoint(job_id: str) -> JSONResponse:
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Unknown job_id")
+        return JSONResponse(
+            {
+                "job_id": job_id,
+                "status": job["status"],
+                "percent": job["percent"],
+                "stage": job["stage"],
+                "message_en": job["message_en"],
+                "message_fa": job["message_fa"],
+                "result": job["result"] if job["status"] == "done" else None,
+                "error": job["error"],
+            }
+        )

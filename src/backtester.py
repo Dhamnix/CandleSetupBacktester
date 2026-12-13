@@ -35,7 +35,7 @@ STANDARD_MARKET_FEATURES = [
 class BacktestConfig:
     """Configuration for order execution, fees, and portfolio sizing."""
 
-    fee_rate: float = 0.0005  # 0.05% per side
+    fee_rate: float = 0.0003  # 0.03% per side
     risk_per_trade: float = 0.01  # 1% equity risk per trade
     initial_capital: float = 10_000.0
     allow_overlapping: bool = False
@@ -83,7 +83,7 @@ def attach_standard_market_features(df: pd.DataFrame) -> pd.DataFrame:
 def evaluate_fixed_rr_on_trades(
     active_trades: pd.DataFrame,
     target_rr: float | dict[str, float],
-    fee_rate: float = 0.0005,
+    fee_rate: float = 0.0003,
 ) -> pd.DataFrame:
     """
     Given active trades with computed `max_rr`, evaluate fixed Take-Profit
@@ -199,9 +199,10 @@ def backtest_strategy_chart(
                     hit_sl = highs[j] >= sl_price
 
                 if hit_sl and not hit_trig:
-                    status = "invalidated"
+                    status = "CANCELED_SL_BREACHED"
                     break
                 if hit_trig and hit_sl:
+                    # Conservative same-candle conflict: treat as triggered & immediately stopped out (1R loss)
                     status = "active"
                     trigger_idx = j
                     stopped_on_trigger_bar = True

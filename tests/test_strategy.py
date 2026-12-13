@@ -163,6 +163,49 @@ class TestAgnosticEngineAndServer(unittest.TestCase):
         self.assertEqual(len(t15), 1)
         self.assertAlmostEqual(float(t15.iloc[0]["max_rr"]), 3.0, places=5)
 
+    def test_strict_pre_trigger_sl_invalidation_and_default_fee(self) -> None:
+        self.assertAlmostEqual(BacktestConfig().fee_rate, 0.0003, places=8)
+        n = 25
+        closes = [10.0 + 0.1 * i for i in range(n)]
+        opens = [c - 0.1 for c in closes]
+        highs = [c + 0.05 for c in closes]
+        lows = [o - 0.05 for o in opens]
+        df = pd.DataFrame(
+            {
+                "timestamp": pd.date_range("2025-01-01", periods=n, freq="1h", tz="UTC"),
+                "open": opens,
+                "high": highs,
+                "low": lows,
+                "close": closes,
+                "volume": [1000.0] * n,
+            }
+        )
+        # Bar 15: long_green setup; entry~11.65, sl~10.5
+        df.loc[15, "open"] = 11.4
+        df.loc[15, "close"] = 11.6
+        df.loc[15, "high"] = 11.65
+        df.loc[15, "low"] = 10.5
+        # Bar 16 breaches SL (low=10.4 <= 10.5) WITHOUT triggering entry (high=11.5 < 11.65)
+        df.loc[16, "open"] = 11.2
+        df.loc[16, "high"] = 11.5
+        df.loc[16, "low"] = 10.4
+        # Bar 17 spikes above entry (high=13.0) -> MUST NOT trigger because bar 16 canceled it!
+        df.loc[17, "high"] = 13.0
+        df.loc[17, "low"] = 11.0
+
+        strat = SetupLongGreenStrategy()
+        enriched = strat.generate_signals(
+            df, params={"tick_buffer_atr": 0.0, "sl_buffer_atr": 0.0, "max_trigger_wait_bars": 5}
+        )
+        trades, setups = backtest_strategy_chart(
+            enriched, strat.strategy_id, "TEST/USDT", "1h", BacktestConfig()
+        )
+        s15 = setups[setups["signal_time"] == df.loc[15, "timestamp"]]
+        self.assertEqual(len(s15), 1)
+        self.assertEqual(s15.iloc[0]["status"], "CANCELED_SL_BREACHED")
+        if not trades.empty:
+            self.assertEqual(len(trades[trades["signal_time"] == df.loc[15, "timestamp"]]), 0)
+
     def test_parallel_optimizer_leaderboard_and_ml(self) -> None:
         registry = discover_strategies()
         df = _make_synthetic_ohlcv(2500, seed=9)
@@ -214,6 +257,33 @@ class TestAgnosticEngineAndServer(unittest.TestCase):
         self.assertIn("optimization_summary", payload)
         self.assertIsNotNone(payload["optimization_summary"]["winner"])
         self.assertEqual(len(payload["optimization_summary"]["leaderboard"]), 4)
+
+        # Verify async job progress endpoints (/api/start-backtest + /api/progress/{job_id})
+        import time
+
+        res_start = client.post(
+            "/api/start-backtest",
+            data={
+                "symbols": "[]",
+                "timeframes": '["1h"]',
+                "days": "90",
+            },
+            files=[("custom_files", ("SYNTH_USDT_1h.csv", csv_bytes, "text/csv"))],
+        )
+        self.assertEqual(res_start.status_code, 200)
+        job_id = res_start.json()["job_id"]
+        prog_json = None
+        for _ in range(60):
+            prog = client.get(f"/api/progress/{job_id}")
+            self.assertEqual(prog.status_code, 200)
+            prog_json = prog.json()
+            if prog_json["status"] in ("done", "error"):
+                break
+            time.sleep(0.2)
+        self.assertIsNotNone(prog_json)
+        self.assertEqual(prog_json["status"], "done")
+        self.assertEqual(prog_json["percent"], 100)
+        self.assertIn("strategies", prog_json["result"])
 
 
 if __name__ == "__main__":
