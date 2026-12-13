@@ -139,6 +139,16 @@ const TRANSLATIONS = {
     telNetR: "Realized Net R",
     telMlProb: "ML Confidence",
     comboTradesTitle: "Combination Trades",
+    aiAdvisorTitle: "AI Strategy Optimization Recommendations",
+    aiAdvisorSub: "Counterfactual Diagnostics • Decision Tree Rules • Exit & HTF Simulations",
+    aiHealthTitle: "1. Health & Overfitting Guardrails (SQN)",
+    aiRulesTitle: "2. Top Suggested Filter Rules (IF / THEN)",
+    aiSessionTitle: "3. Session, Volatility & HTF Alignment",
+    aiExitTitle: "4. Exit Management & 0.05×ATR Entry Buffer",
+    aiNoRules: "No single shallow rule beat the baseline by > 1R.",
+    aiStatusRobust: "Robust",
+    aiStatusModerate: "Moderate",
+    aiStatusLowSample: "Low Sample (<30)",
     summaryFmt: (s, c, t, d) => `${s} Strategies • ${c} Assets • ${t} Timeframes • ${d} Days`,
     execFmt: (e) => `${e.elapsed_seconds}s • ${e.charts_count} Charts • ${e.strategies_count} Strategies • ${e.cpu_cores} Cores`,
   },
@@ -282,6 +292,16 @@ const TRANSLATIONS = {
     telNetR: "سود خالص (R)",
     telMlProb: "اطمینان ML",
     comboTradesTitle: "معاملات این ترکیب پارامتر",
+    aiAdvisorTitle: "پیشنهادهای هوشمند بهینه‌سازی استراتژی",
+    aiAdvisorSub: "تحلیل بیش‌برازش • استخراج قوانین درخت تصمیم • شبیه‌سازی خروج و تایم‌فریم بالاتر",
+    aiHealthTitle: "۱. سلامت آماری و کنترل بیش‌برازش (SQN)",
+    aiRulesTitle: "۲. قوانین فیلتر پیشنهادی (IF / THEN)",
+    aiSessionTitle: "۳. سشن‌های معاملاتی، نوسان و هم‌راستایی HTF",
+    aiExitTitle: "۴. مقایسه استراتژی‌های خروج و بافر ورود ۰.۰۵ ATR",
+    aiNoRules: "هیچ قانون ساده‌ای بیشتر از ۱R بهبود نسبت به پایه ایجاد نکرد.",
+    aiStatusRobust: "پایدار (Robust)",
+    aiStatusModerate: "متوسط",
+    aiStatusLowSample: "نمونه کم (<۳۰)",
     summaryFmt: (s, c, t, d) => `${s} استراتژی • ${c} دارایی • ${t} تایم‌فریم • ${d} روز`,
     execFmt: (e) => `${e.elapsed_seconds} ثانیه • ${e.charts_count} چارت • ${e.strategies_count} استراتژی • ${e.cpu_cores} هسته`,
   },
@@ -622,6 +642,7 @@ function setupControls() {
         gmSortDir = "desc";
       }
       renderGranularMatrix();
+  renderAiAdvisor(data);
     });
   });
 
@@ -635,6 +656,7 @@ function setupControls() {
         gmSortDir = "desc";
       }
       renderGranularMatrix();
+  renderAiAdvisor(data);
     });
   });
 
@@ -1122,6 +1144,7 @@ function renderOverviewAndCharts(data) {
   const activeKeys = leaderboard.map((e) => e.strategy_id);
 
   renderGranularMatrix();
+  renderAiAdvisor(data);
 
   document.querySelector("#setupTable tbody").innerHTML = leaderboard
     .map((r) => {
@@ -1373,6 +1396,85 @@ function renderOverviewAndCharts(data) {
   );
 
   renderTradeTable();
+}
+
+function renderAiAdvisor(data) {
+  const ai = data.ai_recommendations;
+  const panel = document.getElementById("aiAdvisorPanel");
+  if (!ai || !panel) return;
+
+  const statusLabel = (s) => {
+    if (s === "Robust") return `<span class="win-txt">${t("aiStatusRobust")}</span>`;
+    if (s === "Low Sample Warning") return `<span class="loss-txt">${t("aiStatusLowSample")}</span>`;
+    return `<span style="color:var(--text-secondary);">${t("aiStatusModerate")}</span>`;
+  };
+
+  // 1. Health & Guardrails
+  const healthHtml = (ai.health_guardrails || [])
+    .map(
+      (h) => `<div class="advisor-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <span>${strategyBadgeHtml(stratDisplayName(h.strategy_id, h.name), h.color)}</span>
+        <span class="rule-meta ltr-num">n=${h.trades} • SQN=${h.sqn} • Robust=${h.robust_rr}R • ${statusLabel(h.status)}</span>
+      </div>`
+    )
+    .join("");
+
+  // 2. Decision Tree Rules
+  const rules = ai.decision_tree_rules || [];
+  const rulesHtml = rules.length
+    ? rules
+        .map(
+          (r) => `<div class="advisor-item">
+          <span class="rule-code">${r.rule}</span>
+          <span class="rule-meta ltr-num">${r.net_r_before}R → <b class="win-txt">${r.net_r_after}R</b> (<b class="win-txt">+${r.gain_r}R</b> • WR ${r.win_rate_lift_pct >= 0 ? "+" : ""}${r.win_rate_lift_pct}% • Filtered ${r.trades_filtered_pct}%)</span>
+        </div>`
+        )
+        .join("")
+    : `<div class="advisor-item" style="color:var(--muted);">${t("aiNoRules")}</div>`;
+
+  // 3. Sessions, Volatility & HTF Alignment
+  const sr = ai.sessions_and_regimes || {};
+  const sessHtml = (sr.sessions || [])
+    .map(
+      (s) => `<div class="advisor-item" style="display:flex;justify-content:space-between;">
+        <span>${s.session} (${s.trades})</span>
+        <span class="ltr-num ${s.net_r >= 0 ? "win-txt" : "loss-txt"}">${s.net_r >= 0 ? "+" : ""}${s.net_r}R (WR ${s.win_rate_pct}%)</span>
+      </div>`
+    )
+    .join("");
+  const htf = ai.entry_buffer_and_htf?.htf_alignment;
+  const htfHtml = htf
+    ? `<div class="advisor-item">
+        <div><b>HTF SMA(7) Alignment</b></div>
+        <div class="rule-meta ltr-num">Aligned (${htf.aligned_trades}): <b class="${htf.aligned_net_r >= 0 ? "win-txt" : "loss-txt"}">${htf.aligned_net_r >= 0 ? "+" : ""}${htf.aligned_net_r}R</b> (WR ${htf.aligned_win_rate_pct}%) | Counter (${htf.counter_trades}): <b class="${htf.counter_net_r >= 0 ? "win-txt" : "loss-txt"}">${htf.counter_net_r >= 0 ? "+" : ""}${htf.counter_net_r}R</b> (WR ${htf.counter_win_rate_pct}%)</div>
+      </div>`
+    : "";
+
+  // 4. Exit Simulations & 0.05*ATR Entry Buffer
+  const ex = ai.exit_simulations || {};
+  const exitHtml = (ex.styles || [])
+    .map((st) => {
+      const isBest = st.style === ex.best_style;
+      return `<div class="advisor-item" style="display:flex;justify-content:space-between;${isBest ? "border-color:var(--pos);" : ""}">
+        <span>${isBest ? "★ " : ""}${st.style}</span>
+        <span class="ltr-num"><b class="${st.net_r >= 0 ? "win-txt" : "loss-txt"}">${st.net_r >= 0 ? "+" : ""}${st.net_r}R</b> • WR ${st.win_rate_pct}% • DD -${st.max_drawdown_r}R</span>
+      </div>`;
+    })
+    .join("");
+  const buf = ai.entry_buffer_and_htf?.buffer_test;
+  const bufHtml = buf
+    ? `<div class="advisor-item">
+        <div><b>0.05 × ATR Entry Buffer Check</b></div>
+        <div class="rule-meta ltr-num">${buf.baseline_net_r}R → ${buf.buffered_net_r}R (${buf.gain_r >= 0 ? "+" : ""}${buf.gain_r}R • ${buf.trades_kept}/${buf.trades_total} trades)</div>
+      </div>`
+    : "";
+
+  panel.innerHTML = `
+    <div class="advisor-block"><h4>${t("aiHealthTitle")}</h4><div class="advisor-list">${healthHtml}</div></div>
+    <div class="advisor-block"><h4>${t("aiRulesTitle")}</h4><div class="advisor-list">${rulesHtml}</div></div>
+    <div class="advisor-block"><h4>${t("aiSessionTitle")}</h4><div class="advisor-list">${sessHtml}${htfHtml}</div></div>
+    <div class="advisor-block"><h4>${t("aiExitTitle")}</h4><div class="advisor-list">${exitHtml}${bufHtml}</div></div>
+  `;
 }
 
 function renderTradeTable() {

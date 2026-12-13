@@ -280,6 +280,18 @@ class TestAgnosticEngineAndServer(unittest.TestCase):
         self.assertEqual(len(up["universal_rr_curve"]["rr"]), 91)
         self.assertEqual(len(up["per_strategy_peaks"]), 4)
         self.assertIn("granular_matrix", payload)
+        self.assertIn("ai_recommendations", payload)
+        ai = payload["ai_recommendations"]
+        for k in (
+            "health_guardrails",
+            "decision_tree_rules",
+            "sessions_and_regimes",
+            "exit_simulations",
+            "entry_buffer_and_htf",
+        ):
+            self.assertIn(k, ai)
+        self.assertEqual(len(ai["health_guardrails"]), 4)
+        self.assertGreaterEqual(len(ai["exit_simulations"]["styles"]), 4)
         self.assertEqual(len(payload["granular_matrix"]), 4)
         gm0 = payload["granular_matrix"][0]
         for key in (

@@ -79,6 +79,12 @@ def _optimize_single_strategy_worker(
             initial_capital=config.initial_capital,
             risk_per_trade=config.risk_per_trade,
         )
+        n_tr = m["total_trades"]
+        if n_tr >= 2 and not evaluated.empty:
+            r_std = float(evaluated["net_r"].std(ddof=1))
+            sqn = round(float(np.sqrt(n_tr) * (m["expectancy_r"] / r_std)), 2) if r_std > 1e-9 else 0.0
+        else:
+            sqn = 0.0
         strat_rows.append(
             {
                 "strategy_id": sid,
@@ -88,6 +94,7 @@ def _optimize_single_strategy_worker(
                 "canceled_sl_breached": f_stat["canceled_sl_breached"],
                 "expired": f_stat["expired"],
                 "trigger_fill_rate_pct": f_stat["trigger_fill_rate_pct"],
+                "sqn": sqn,
                 **m,
             }
         )
@@ -100,6 +107,8 @@ def _optimize_single_strategy_worker(
     if eligible.empty:
         opt_dict = {
             "rr_target": 2.0,
+            "robust_rr": 2.0,
+            "sqn": 0.0,
             "total_setups": f_stat["total_setups"],
             "canceled_sl_breached": f_stat["canceled_sl_breached"],
             "expired": f_stat["expired"],
@@ -123,8 +132,14 @@ def _optimize_single_strategy_worker(
             by=["net_r_total", "expectancy_r", "win_rate_pct"],
             ascending=[False, False, False],
         ).iloc[0]
+        robust_best = eligible.sort_values(
+            by=["sqn", "net_r_total"],
+            ascending=[False, False],
+        ).iloc[0]
         opt_dict = {
             "rr_target": float(best["rr_target"]),
+            "robust_rr": float(robust_best["rr_target"]),
+            "sqn": float(best["sqn"]),
             "total_setups": int(best["total_setups"]),
             "canceled_sl_breached": int(best["canceled_sl_breached"]),
             "expired": int(best["expired"]),

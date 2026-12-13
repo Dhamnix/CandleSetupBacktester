@@ -994,6 +994,51 @@ tr.clickable-row:hover .row-chart-icon { color: var(--brand); }
   unicode-bidi: isolate;
 }
 
+/* AI Optimization Advisor Panel */
+.advisor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  gap: 16px;
+}
+.advisor-block {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 16px;
+}
+.advisor-block h4 {
+  margin: 0 0 12px 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.advisor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.advisor-item {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+}
+.rule-code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text);
+  display: block;
+  margin-bottom: 5px;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.rule-meta {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
 @media (max-width: 980px) {
   .layout { grid-template-columns: 1fr; }
   .sidebar { position: static; height: auto; border-inline-end: none; border-bottom: 1px solid var(--border); }

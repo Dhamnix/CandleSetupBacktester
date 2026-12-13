@@ -40,7 +40,11 @@ from src.data_fetcher import (
     parse_ohlcv_csv,
 )
 from src.indicators import tv_sma
-from src.ml_pipeline import MLPipelineResult, run_per_strategy_walk_forward_ml
+from src.ml_pipeline import (
+    MLPipelineResult,
+    run_ai_diagnostics,
+    run_per_strategy_walk_forward_ml,
+)
 from src.optimizer import (
     auto_tune_strategies,
     compute_final_optimization_summary,
@@ -313,6 +317,21 @@ def _execute_pipeline_core(
     )
     warnings.extend(ml_warnings)
 
+    _set_job_progress(
+        job_id,
+        96,
+        "diagnostics",
+        "Running AI Strategy Diagnostic & Counterfactual Advisor...",
+        "در حال اجرای تحلیل هوشمند و پیشنهادهای بهینه‌سازی...",
+    )
+    ai_recommendations = run_ai_diagnostics(
+        evaluated_trades=evaluated,
+        optimal_by_strategy=optimal_by_strategy,
+        strategies_meta=strategies_meta,
+        raw_charts=raw_charts,
+        fee_rate=bt_cfg.fee_rate,
+    )
+
     strategies_payload: dict[str, dict] = {}
     oos_frames_for_log: list[pd.DataFrame] = []
 
@@ -494,6 +513,7 @@ def _execute_pipeline_core(
         "optimization_summary": optimization_summary,
         "universal_peak": universal_peak,
         "granular_matrix": granular_matrix,
+        "ai_recommendations": ai_recommendations,
         "tune_history": tune_history,
         "auto_tuned": auto_tune,
         "mfe_bin_labels": MFE_BIN_LABELS,
