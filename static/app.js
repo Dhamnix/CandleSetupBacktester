@@ -1576,6 +1576,13 @@ function navigateModalTrade(delta) {
   }
 }
 
+function toUnixSec(ts) {
+  if (ts === null || ts === undefined) return null;
+  const n = Number(ts);
+  if (!Number.isFinite(n)) return null;
+  return n > 1e11 ? Math.floor(n / 1000) : Math.floor(n);
+}
+
 async function openTradeChartModal(tradesList, index) {
   modalTradesList = tradesList;
   modalTradeIdx = index;
@@ -1617,17 +1624,18 @@ async function openTradeChartModal(tradesList, index) {
   container.innerHTML = "";
 
   try {
-    const setupParam = trade.setup_ts ?? trade.setup_time ?? trade.entry_time;
-    const entryParam = trade.entry_ts ?? trade.entry_time;
-    const exitParam = trade.exit_ts ?? trade.exit_time ?? trade.entry_time;
+    const setupParam = toUnixSec(trade.setup_ts) ?? trade.setup_time ?? trade.entry_time;
+    const entryParam = toUnixSec(trade.entry_ts) ?? trade.entry_time;
+    const exitParam = toUnixSec(trade.exit_ts) ?? trade.exit_time ?? trade.entry_time;
     const qs = new URLSearchParams({
       symbol: trade.symbol,
       timeframe: trade.timeframe,
       setup_time: String(setupParam),
       entry_time: String(entryParam),
       exit_time: String(exitParam),
-      bars_before: "60",
-      bars_after: "40",
+      entry_price: String(trade.entry_price),
+      bars_before: "50",
+      bars_after: "30",
     });
     const resp = await fetch(`/api/trade-chart?${qs.toString()}`);
     const data = await resp.json();
@@ -1653,10 +1661,11 @@ async function openTradeChartModal(tradesList, index) {
     });
     tvChartInstance = chart;
 
-    const candles = data.candles || [];
-    const setupTs = data.setup_ts ?? setupParam;
-    const entryTs = data.entry_ts ?? entryParam;
-    const exitTs = data.exit_ts ?? exitParam;
+    const candles = (data.candles || []).map((c) => ({ ...c, time: toUnixSec(c.time) }));
+    const sma7Data = (data.sma7 || []).map((p) => ({ ...p, time: toUnixSec(p.time) }));
+    const setupTs = toUnixSec(data.setup_ts ?? setupParam);
+    const entryTs = toUnixSec(data.entry_ts ?? entryParam);
+    const exitTs = toUnixSec(data.exit_ts ?? exitParam);
     const spanCandles = candles.filter((c) => c.time >= entryTs && c.time <= exitTs);
 
     // Shaded TP & SL Risk/Reward Zones (Entry -> Exit)
@@ -1700,13 +1709,13 @@ async function openTradeChartModal(tradesList, index) {
     });
     candleSeries.setData(candles);
 
-    if (data.sma7 && data.sma7.length > 0) {
+    if (sma7Data.length > 0) {
       const smaSeries = chart.addLineSeries({
         lineWidth: 2,
         priceLineVisible: false,
         lastValueVisible: false,
       });
-      smaSeries.setData(data.sma7);
+      smaSeries.setData(sma7Data);
     }
 
     // Horizontal Price Lines

@@ -689,7 +689,8 @@ async def get_progress_endpoint(job_id: str) -> JSONResponse:
 
 def _parse_ts_seconds(val: str) -> int:
     try:
-        return int(float(val))
+        num = int(float(val))
+        return num // 1000 if num > 10**11 else num
     except ValueError:
         return int(pd.Timestamp(val, tz="UTC").timestamp())
 
@@ -701,8 +702,9 @@ async def get_trade_chart(
     setup_time: str,
     exit_time: str,
     entry_time: str | None = None,
-    bars_before: int = 60,
-    bars_after: int = 40,
+    entry_price: float | None = None,
+    bars_before: int = 50,
+    bars_after: int = 30,
 ) -> JSONResponse:
     fetcher = DataFetcher(data_dir=BASE_DIR / "data")
     df: pd.DataFrame | None = None
@@ -727,11 +729,17 @@ async def get_trade_chart(
             detail=f"Cached OHLCV data not found for {symbol} ({timeframe}).",
         )
 
-    df = df.sort_values("timestamp").reset_index(drop=True)
+    df = df.copy()
     ts_utc = pd.to_datetime(df["timestamp"], utc=True)
-    ts_sec = (
+    df["time_sec"] = (
         ts_utc - pd.Timestamp("1970-01-01", tz="UTC")
-    ).dt.total_seconds().astype("int64").to_numpy()
+    ).dt.total_seconds().astype("int64")
+    df = (
+        df.drop_duplicates(subset=["time_sec"])
+        .sort_values("time_sec")
+        .reset_index(drop=True)
+    )
+    ts_sec = df["time_sec"].to_numpy(dtype=np.int64)
 
     sma7 = tv_sma(df["close"].astype(np.float64), 7)
     sma7_up = sma7 > sma7.shift(1)
@@ -763,6 +771,17 @@ async def get_trade_chart(
     end_idx = min(len(df), exit_idx + max(0, bars_after) + 1)
 
     sliced = df.iloc[start_idx:end_idx]
+    if entry_price is not None and not sliced.empty:
+        win_low = float(sliced["low"].min())
+        win_high = float(sliced["high"].max())
+        if entry_price < win_low * 0.98 or entry_price > win_high * 1.02:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Sliced window [{win_low:.4f}, {win_high:.4f}] does not contain "
+                    f"entry_price {entry_price:.4f} for {symbol} ({timeframe})."
+                ),
+            )
     candles = []
     sma7_points = []
     for idx, r in sliced.iterrows():

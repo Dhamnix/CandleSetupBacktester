@@ -146,7 +146,11 @@ def backtest_strategy_chart(
     entry_prices = df["entry_price"].to_numpy(dtype=np.float64)
     sl_prices = df["sl_price"].to_numpy(dtype=np.float64)
     max_waits = df["max_wait_bars"].to_numpy(dtype=np.int64)
-    timestamps = pd.to_datetime(df["timestamp"], utc=True).to_numpy()
+    timestamps_dt = pd.to_datetime(df["timestamp"], utc=True)
+    timestamps = timestamps_dt.to_numpy()
+    ts_sec_arr = (
+        timestamps_dt - pd.Timestamp("1970-01-01", tz="UTC")
+    ).dt.total_seconds().astype("int64").to_numpy()
 
     # Collect standard + strategy custom ML feature columns
     auto_feat_cols = [c for c in df.columns if c.startswith("feat_")]
@@ -278,6 +282,9 @@ def backtest_strategy_chart(
             "signal_time": timestamps[i],
             "entry_time": timestamps[trigger_idx],
             "exit_time": timestamps[exit_idx],
+            "setup_ts": int(ts_sec_arr[i]),
+            "entry_ts": int(ts_sec_arr[trigger_idx]),
+            "exit_ts": int(ts_sec_arr[exit_idx]),
             "bars_to_fill": trigger_idx - i,
             "bars_to_sl": exit_idx - trigger_idx + 1,
             "entry_price": entry_price,
