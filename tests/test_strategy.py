@@ -210,9 +210,18 @@ class TestPendingBacktesterOptimizerML(unittest.TestCase):
         )
         self.assertEqual(res_run.status_code, 200)
         payload = res_run.json()
-        self.assertIn("kpis", payload)
-        self.assertGreaterEqual(payload["kpis"]["total_trades"], 30)
-        self.assertEqual(len(payload["setup_matrix"]), 4)
+        self.assertIn("strategies", payload)
+        self.assertIn("execution_stats", payload)
+        self.assertIn("mfe_bin_labels", payload)
+        self.assertEqual(
+            set(payload["strategies"].keys()),
+            {"long_green", "long_yellow", "short_red", "short_yellow"},
+        )
+        total_active = sum(
+            payload["strategies"][k]["metrics"]["total_trades"]
+            for k in payload["strategies"]
+        )
+        self.assertGreaterEqual(total_active, 30)
 
 
 if __name__ == "__main__":

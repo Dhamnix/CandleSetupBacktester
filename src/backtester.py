@@ -1,16 +1,20 @@
 """
 Realistic pending-order (trigger) backtest engine that computes exact
 Max R:R (Maximum Favorable Excursion) and fixed-R:R outcomes with fees.
+Each of the 4 setup categories is tracked independently, and chart
+processing scales across CPU cores via ProcessPoolExecutor.
 """
 
 from __future__ import annotations
 
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
+import os
 
 import numpy as np
 import pandas as pd
 
-from src.strategy import SETUP_CATEGORIES
+from src.strategy import SETUP_CATEGORIES, DhamnixSetupStrategy, StrategyConfig
 
 
 ML_FEATURE_COLUMNS = [
@@ -102,10 +106,7 @@ def backtest_chart(
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     Run pending-order backtest on a single enriched (symbol, timeframe) DataFrame.
-
-    Returns:
-      1. active_trades_df: All triggered & resolved active trades with `max_rr` (MFE).
-      2. setups_summary_df: All detected setups with status ('active', 'invalidated', 'expired').
+    Each of the 4 setup categories maintains independent non-overlapping state.
     """
     n = len(df)
     if n < 3:
@@ -120,7 +121,6 @@ def backtest_chart(
     sl_prices = df["sl_price"].to_numpy(dtype=np.float64)
     timestamps = pd.to_datetime(df["timestamp"], utc=True).to_numpy()
 
-    # Pre-extract ML feature arrays
     rsi_arr = df["rsi"].to_numpy(dtype=np.float64)
     adx_arr = df["adx"].to_numpy(dtype=np.float64)
     rsi_flag_arr = df["rsi_flag"].to_numpy(dtype=np.int64)
@@ -139,16 +139,15 @@ def backtest_chart(
 
     active_trades: list[dict] = []
     setup_records: list[dict] = []
-    next_allowed_idx = 0
+    next_allowed_by_setup: dict[str, int] = {cat: 0 for cat in SETUP_CATEGORIES}
 
     for i in range(n - 1):
-        if not config.allow_overlapping and i < next_allowed_idx:
-            continue
-
         setup_type = str(setup_types[i])
         if not setup_type:
             continue
         if config.setup_filter is not None and setup_type not in config.setup_filter:
+            continue
+        if not config.allow_overlapping and i < next_allowed_by_setup.get(setup_type, 0):
             continue
 
         atr_val = atrs[i]
@@ -185,7 +184,6 @@ def backtest_chart(
                 status = "invalidated"
                 break
             if hit_trig and hit_sl:
-                # Conservative: single candle crosses both entry and SL -> triggered & stopped out
                 status = "active"
                 trigger_idx = j
                 stopped_on_trigger_bar = True
@@ -224,7 +222,6 @@ def backtest_chart(
             for k in range(trigger_idx + 1, n):
                 if direction == 1:
                     if lows[k] <= sl_price:
-                        # Conservative: do not count high[k] on SL bar toward max_rr
                         exit_idx = k
                         resolved = True
                         break
@@ -240,7 +237,7 @@ def backtest_chart(
             continue
 
         if not config.allow_overlapping:
-            next_allowed_idx = exit_idx + 1
+            next_allowed_by_setup[setup_type] = exit_idx + 1
 
         active_trades.append(
             {
@@ -257,7 +254,6 @@ def backtest_chart(
                 "sl_price": sl_price,
                 "one_r": one_r,
                 "max_rr": max_rr,
-                # Zero-lookahead ML features (computed at candle i close)
                 "cat_long_green": int(setup_type == "long_green"),
                 "cat_long_yellow": int(setup_type == "long_yellow"),
                 "cat_short_red": int(setup_type == "short_red"),
@@ -285,11 +281,71 @@ def backtest_chart(
     return trades_df, setups_df
 
 
+def _process_raw_chart_worker(
+    task: tuple[str, str, pd.DataFrame, StrategyConfig, BacktestConfig],
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Top-level picklable worker for parallel signal generation + chart backtest."""
+    symbol, timeframe, raw_df, strat_cfg, bt_cfg = task
+    enriched = DhamnixSetupStrategy(config=strat_cfg).generate_signals(raw_df)
+    return backtest_chart(enriched, symbol, timeframe, bt_cfg)
+
+
+def run_parallel_backtest(
+    raw_charts: dict[tuple[str, str], pd.DataFrame],
+    strat_cfg: StrategyConfig,
+    bt_cfg: BacktestConfig,
+    max_workers: int | None = None,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """
+    Generate signals and run pending-order MFE backtests across all raw charts
+    in parallel using ProcessPoolExecutor (with safe fallback for single-chart runs).
+    """
+    tasks = [
+        (sym, tf, df, strat_cfg, bt_cfg)
+        for (sym, tf), df in raw_charts.items()
+    ]
+    if not tasks:
+        return pd.DataFrame(), pd.DataFrame()
+
+    trade_frames: list[pd.DataFrame] = []
+    setup_frames: list[pd.DataFrame] = []
+
+    if len(tasks) == 1:
+        results = [_process_raw_chart_worker(tasks[0])]
+    else:
+        cpu_n = os.cpu_count() or 1
+        workers = min(max_workers or cpu_n, len(tasks))
+        with ProcessPoolExecutor(max_workers=workers) as executor:
+            results = list(executor.map(_process_raw_chart_worker, tasks))
+
+    for t_df, s_df in results:
+        if not t_df.empty:
+            trade_frames.append(t_df)
+        if not s_df.empty:
+            setup_frames.append(s_df)
+
+    all_trades = (
+        pd.concat(trade_frames, ignore_index=True)
+        .sort_values("entry_time")
+        .reset_index(drop=True)
+        if trade_frames
+        else pd.DataFrame()
+    )
+    all_setups = (
+        pd.concat(setup_frames, ignore_index=True)
+        .sort_values("signal_time")
+        .reset_index(drop=True)
+        if setup_frames
+        else pd.DataFrame()
+    )
+    return all_trades, all_setups
+
+
 def backtest_portfolio(
     charts: dict[tuple[str, str], pd.DataFrame],
     config: BacktestConfig,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Run pending-order backtest across all charts and sort chronologically."""
+    """Run pending-order backtest across already-enriched charts."""
     trade_frames: list[pd.DataFrame] = []
     setup_frames: list[pd.DataFrame] = []
 
@@ -364,6 +420,7 @@ def compute_metrics(
             "expectancy_r": 0.0,
             "profit_factor": 0.0,
             "max_drawdown_pct": 0.0,
+            "max_drawdown_r": 0.0,
             "net_r_total": 0.0,
             "net_profit": 0.0,
             "net_return_pct": 0.0,
@@ -393,6 +450,10 @@ def compute_metrics(
     drawdowns = (running_max - equity_curve) / np.where(running_max > 0, running_max, 1.0)
     max_drawdown_pct = float(np.max(drawdowns) * 100.0)
 
+    cum_r_curve = np.concatenate(([0.0], sim["cum_r"].to_numpy()))
+    cum_r_peak = np.maximum.accumulate(cum_r_curve)
+    max_drawdown_r = float(np.max(cum_r_peak - cum_r_curve))
+
     final_equity = float(sim["equity"].iloc[-1])
     net_profit = final_equity - initial_capital
     net_return_pct = (net_profit / initial_capital) * 100.0
@@ -408,6 +469,7 @@ def compute_metrics(
         "expectancy_r": round(expectancy_r, 4),
         "profit_factor": round(profit_factor, 3),
         "max_drawdown_pct": round(max_drawdown_pct, 2),
+        "max_drawdown_r": round(max_drawdown_r, 2),
         "net_r_total": round(net_r_total, 2),
         "net_profit": round(net_profit, 2),
         "net_return_pct": round(net_return_pct, 2),

@@ -21,12 +21,12 @@ import uvicorn
 
 from src.backtester import (
     BacktestConfig,
-    backtest_portfolio,
     compute_metrics,
     evaluate_fixed_rr_on_trades,
+    run_parallel_backtest,
 )
 from src.data_fetcher import DEFAULT_SYMBOLS, DEFAULT_TIMEFRAMES, DataFetcher
-from src.ml_pipeline import MLPipelineResult, run_walk_forward_ml
+from src.ml_pipeline import run_per_strategy_walk_forward_ml
 from src.optimizer import optimize_rr
 from src.report_generator import generate_html_dashboard
 from src.strategy import (
@@ -151,24 +151,18 @@ def run_pipeline(
     if not raw_charts:
         raise RuntimeError("No OHLCV charts could be loaded.")
 
-    print("[2/5] Running user-editable DhamnixSetupStrategy signal detection...")
+    print("[2/5] Running parallel signal detection & pending-order MFE backtest...")
     strat_cfg = StrategyConfig()
-    strategy = DhamnixSetupStrategy(config=strat_cfg)
-    enriched_charts = {
-        key: strategy.generate_signals(df) for key, df in raw_charts.items()
-    }
-
-    print("[3/5] Running pending-order backtest & computing Max R:R (MFE)...")
     bt_cfg = BacktestConfig(
         max_trigger_wait_bars=strat_cfg.max_trigger_wait_bars,
         initial_capital=initial_capital,
         risk_per_trade=risk_per_trade,
     )
-    active_trades, setups_df = backtest_portfolio(enriched_charts, bt_cfg)
+    active_trades, setups_df = run_parallel_backtest(raw_charts, strat_cfg, bt_cfg)
     if active_trades.empty:
         raise RuntimeError("No active triggered trades were generated.")
 
-    print("[4/5] Sweeping R:R (1.0 - 10.0) across all 4 setup categories...")
+    print("[3/5] Sweeping R:R (1.0 - 10.0) across all 4 independent strategies...")
     opt_df, optimal_by_setup = optimize_rr(
         active_trades=active_trades,
         setups_df=setups_df,
@@ -183,41 +177,50 @@ def run_pipeline(
         active_trades, target_rr=opt_rr_map, fee_rate=bt_cfg.fee_rate
     )
 
-    print(_format_table(build_setup_summary_table(optimal_by_setup), "1. 4-SETUP COMPARISON MATRIX (OPTIMAL R:R)"))
+    print(_format_table(build_setup_summary_table(optimal_by_setup), "1. 4-INDEPENDENT STRATEGIES MATRIX (OPTIMAL R:R)"))
     print(_format_table(build_chart_summary_table(evaluated_trades, initial_capital, risk_per_trade), "2. PERFORMANCE BY SYMBOL & TIMEFRAME"))
 
-    ml_res: MLPipelineResult | None = None
-    if len(evaluated_trades) >= 30:
-        print(f"[5/5] Running Dual-Task Walk-Forward ML Pipeline ({model_type})...")
-        ml_res = run_walk_forward_ml(
-            evaluated_trades,
-            model_type=model_type,  # type: ignore[arg-type]
-            thresholds=thresholds,
-            initial_capital=initial_capital,
-            risk_per_trade=risk_per_trade,
-        )
-        print(_format_table(build_ml_comparison_table(ml_res), f"3. RAW VS ML-FILTERED (AUC={ml_res.classifier_auc}, Reg MAE={ml_res.regressor_mae}R)"))
-        print(_format_table(ml_res.feature_importances.head(10), "4. TOP 10 ML FEATURE IMPORTANCES"))
+    print(f"[4/5] Running 4 Independent Walk-Forward ML Pipelines ({model_type})...")
+    ml_by_strategy, ml_warnings = run_per_strategy_walk_forward_ml(
+        evaluated_trades,
+        model_type=model_type,  # type: ignore[arg-type]
+        thresholds=thresholds,
+        initial_capital=initial_capital,
+        risk_per_trade=risk_per_trade,
+    )
+    for w in ml_warnings:
+        print(f"[ML Warning] {w}")
 
+    oos_frames = []
+    for cat in SETUP_CATEGORIES:
+        cat_ml = ml_by_strategy.get(cat)
+        if cat_ml is not None:
+            print(_format_table(build_ml_comparison_table(cat_ml), f"ML COMPARISON — {SETUP_LABELS[cat]} (AUC={cat_ml.classifier_auc}, MAE={cat_ml.regressor_mae}R)"))
+            oos_frames.append(
+                cat_ml.oos_trades[
+                    ["symbol", "timeframe", "setup_type", "entry_time", "ml_prob", "ml_pred_max_rr"]
+                ]
+            )
+
+    if oos_frames:
+        all_oos = pd.concat(oos_frames, ignore_index=True)
         trades_export = evaluated_trades.merge(
-            ml_res.oos_trades[
-                ["symbol", "timeframe", "entry_time", "ml_prob", "ml_pred_max_rr"]
-            ],
-            on=["symbol", "timeframe", "entry_time"],
+            all_oos,
+            on=["symbol", "timeframe", "setup_type", "entry_time"],
             how="left",
         )
     else:
-        print(f"[5/5] Skipping ML pipeline (only {len(evaluated_trades)} trades).")
         trades_export = evaluated_trades.copy()
 
     trades_csv = output_dir / "trades_report.csv"
     trades_export.to_csv(trades_csv, index=False)
 
+    first_ml = next((m for m in ml_by_strategy.values() if m is not None), None)
     dash_path = generate_html_dashboard(
         evaluated_trades=evaluated_trades,
         opt_df=opt_df,
         optimal_by_setup=optimal_by_setup,
-        ml_res=ml_res,
+        ml_res=first_ml,
         output_path=output_dir / "dashboard.html",
         initial_capital=initial_capital,
         risk_per_trade=risk_per_trade,

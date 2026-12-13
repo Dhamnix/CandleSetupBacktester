@@ -1,13 +1,15 @@
 """
 Automatic historical OHLCV data downloader & local cache manager.
 Uses public ccxt endpoints (no API keys required) with automatic fallback
-between binance, bybit, and okx, plus custom CSV loading from data/custom/
-or uploaded file objects from the Streamlit GUI.
+between binance, bybit, and okx, plus multithreaded parallel fetching
+and custom CSV loading from data/custom/.
 """
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+import threading
 import time
 from typing import IO, Iterable
 
@@ -92,7 +94,7 @@ def parse_ohlcv_csv(
 
 
 class DataFetcher:
-    """Downloads, paginates, and caches multi-symbol/timeframe OHLCV data."""
+    """Thread-safe parallel OHLCV downloader and local CSV cache manager."""
 
     def __init__(
         self,
@@ -106,18 +108,30 @@ class DataFetcher:
         self.custom_dir.mkdir(parents=True, exist_ok=True)
         self.exchange_priority = exchange_priority
         self.rate_limit = rate_limit
-        self._exchanges: dict[str, ccxt.Exchange] = {}
+        self._thread_local = threading.local()
+        self._file_locks: dict[Path, threading.Lock] = {}
+        self._locks_guard = threading.Lock()
+
+    def _get_file_lock(self, path: Path) -> threading.Lock:
+        with self._locks_guard:
+            if path not in self._file_locks:
+                self._file_locks[path] = threading.Lock()
+            return self._file_locks[path]
 
     def _get_exchange(self, exchange_id: str) -> ccxt.Exchange:
-        if exchange_id not in self._exchanges:
+        # One ccxt exchange instance per thread for thread-safe rate limiting
+        if not hasattr(self._thread_local, "exchanges"):
+            self._thread_local.exchanges = {}
+        exchanges: dict[str, ccxt.Exchange] = self._thread_local.exchanges
+        if exchange_id not in exchanges:
             cls = getattr(ccxt, exchange_id)
-            self._exchanges[exchange_id] = cls(
+            exchanges[exchange_id] = cls(
                 {
                     "enableRateLimit": self.rate_limit,
                     "timeout": 20_000,
                 }
             )
-        return self._exchanges[exchange_id]
+        return exchanges[exchange_id]
 
     def _cache_path(self, symbol: str, timeframe: str) -> Path:
         safe_symbol = symbol.replace("/", "_").replace(":", "_")
@@ -176,7 +190,6 @@ class DataFetcher:
             .reset_index(drop=True)
         )
 
-        # Drop still-forming final candle
         if len(df) > 1:
             last_open_ms = int(df["timestamp"].iloc[-1].timestamp() * 1000)
             if now_ms - last_open_ms < tf_ms:
@@ -193,20 +206,22 @@ class DataFetcher:
     ) -> pd.DataFrame:
         """
         Load OHLCV data from local /data cache if it covers the requested `days`
-        duration, otherwise download using automatic exchange fallback
-        (binance -> bybit -> okx).
+        duration, otherwise download using automatic exchange fallback.
         """
         cache_path = self._cache_path(symbol, timeframe)
-        if cache_path.exists() and not force_refresh:
-            df = pd.read_csv(cache_path)
-            df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True)
-            if len(df) > 50:
-                span_sec = (
-                    df["timestamp"].max() - df["timestamp"].min()
-                ).total_seconds()
-                if span_sec >= 0.85 * days * 86_400:
-                    cutoff = df["timestamp"].max() - pd.Timedelta(days=days)
-                    return df[df["timestamp"] >= cutoff].reset_index(drop=True)
+        file_lock = self._get_file_lock(cache_path)
+
+        with file_lock:
+            if cache_path.exists() and not force_refresh:
+                df = pd.read_csv(cache_path)
+                df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True)
+                if len(df) > 50:
+                    span_sec = (
+                        df["timestamp"].max() - df["timestamp"].min()
+                    ).total_seconds()
+                    if span_sec >= 0.85 * days * 86_400:
+                        cutoff = df["timestamp"].max() - pd.Timedelta(days=days)
+                        return df[df["timestamp"] >= cutoff].reset_index(drop=True)
 
         last_err: Exception | None = None
         for exchange_id in self.exchange_priority:
@@ -217,17 +232,45 @@ class DataFetcher:
                     timeframe=timeframe,
                     days=days,
                 )
-                df.to_csv(cache_path, index=False)
+                with file_lock:
+                    df.to_csv(cache_path, index=False)
                 return df
             except Exception as exc:
                 last_err = exc
-                print(
-                    f"[DataFetcher] {exchange_id} failed for {symbol} ({timeframe}): {exc}. Trying next..."
-                )
 
         raise RuntimeError(
             f"All exchanges failed for {symbol} ({timeframe}). Last error: {last_err}"
         )
+
+    def fetch_pairs_parallel(
+        self,
+        pairs: list[tuple[str, str]],
+        days: int = 365,
+        force_refresh: bool = False,
+        max_workers: int = 8,
+    ) -> tuple[dict[tuple[str, str], pd.DataFrame], list[str]]:
+        """Fetch multiple (symbol, timeframe) pairs concurrently via ThreadPoolExecutor."""
+        charts: dict[tuple[str, str], pd.DataFrame] = {}
+        warnings: list[str] = []
+        if not pairs:
+            return charts, warnings
+
+        workers = min(max_workers, len(pairs))
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            future_map = {
+                executor.submit(
+                    self.fetch_ohlcv, sym, tf, days, force_refresh
+                ): (sym, tf)
+                for sym, tf in pairs
+            }
+            for fut in as_completed(future_map):
+                sym, tf = future_map[fut]
+                try:
+                    charts[(sym, tf)] = fut.result()
+                except Exception as exc:
+                    warnings.append(f"Skipped {sym} ({tf}): {exc}")
+
+        return charts, warnings
 
     def load_custom_csvs(self) -> dict[tuple[str, str], pd.DataFrame]:
         """Load any user-supplied CSV files placed in data/custom/."""
@@ -236,9 +279,6 @@ class DataFetcher:
             try:
                 key, df = parse_ohlcv_csv(csv_path, csv_path.name)
                 custom_charts[key] = df
-                print(
-                    f"[DataFetcher] Loaded custom CSV {csv_path.name} -> {key[0]} ({key[1]}): {len(df)} candles"
-                )
             except Exception as exc:
                 print(
                     f"[DataFetcher] Warning: skipped custom CSV {csv_path.name}: {exc}"
@@ -252,26 +292,18 @@ class DataFetcher:
         days: int = 365,
         force_refresh: bool = False,
         include_custom: bool = True,
+        max_workers: int = 8,
     ) -> dict[tuple[str, str], pd.DataFrame]:
-        """Load OHLCV DataFrames for all requested (symbol, timeframe) pairs + custom CSVs."""
-        charts: dict[tuple[str, str], pd.DataFrame] = {}
-        for symbol in symbols:
-            for timeframe in timeframes:
-                try:
-                    df = self.fetch_ohlcv(
-                        symbol=symbol,
-                        timeframe=timeframe,
-                        days=days,
-                        force_refresh=force_refresh,
-                    )
-                    charts[(symbol, timeframe)] = df
-                    print(
-                        f"[DataFetcher] Loaded {symbol} ({timeframe}): {len(df)} candles"
-                    )
-                except Exception as exc:
-                    print(
-                        f"[DataFetcher] Warning: failed to load {symbol} ({timeframe}): {exc}"
-                    )
+        """Load OHLCV DataFrames concurrently for all (symbol, timeframe) pairs."""
+        pairs = [(sym, tf) for sym in symbols for tf in timeframes]
+        charts, warnings = self.fetch_pairs_parallel(
+            pairs=pairs,
+            days=days,
+            force_refresh=force_refresh,
+            max_workers=max_workers,
+        )
+        for w in warnings:
+            print(f"[DataFetcher] Warning: {w}")
 
         if include_custom:
             charts.update(self.load_custom_csvs())

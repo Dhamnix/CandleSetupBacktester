@@ -1,15 +1,16 @@
 """
 Lightweight FastAPI web server for CandleSetupBacktester.
 Serves static/index.html and exposes /api/config and /api/run-backtest.
-
-Launch with:
-    uvicorn server:app --host 127.0.0.1 --port 8000 --reload
+Uses multithreaded data fetching + multiprocessing backtest/optimization/ML
+with 4 completely independent setup strategies.
 """
 
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
+import time
 from typing import Annotated
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
@@ -20,9 +21,9 @@ import pandas as pd
 
 from src.backtester import (
     BacktestConfig,
-    backtest_portfolio,
     compute_metrics,
     evaluate_fixed_rr_on_trades,
+    run_parallel_backtest,
     simulate_equity_curve,
 )
 from src.data_fetcher import (
@@ -31,12 +32,11 @@ from src.data_fetcher import (
     DataFetcher,
     parse_ohlcv_csv,
 )
-from src.ml_pipeline import MLPipelineResult, run_walk_forward_ml
+from src.ml_pipeline import MLPipelineResult, run_per_strategy_walk_forward_ml
 from src.optimizer import optimize_rr
 from src.strategy import (
     SETUP_CATEGORIES,
     SETUP_LABELS,
-    DhamnixSetupStrategy,
     StrategyConfig,
 )
 
@@ -45,8 +45,21 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
 STATIC_DIR.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="CandleSetupBacktester API", version="1.0.0")
+MFE_BIN_EDGES = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, float("inf")]
+MFE_BIN_LABELS = [
+    "0–1R", "1–2R", "2–3R", "3–4R", "4–5R",
+    "5–6R", "6–7R", "7–8R", "8–9R", "9–10R", "10R+",
+]
+
+app = FastAPI(title="CandleSetupBacktester API", version="2.0.0")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+def _compute_mfe_bins(max_rr_values: np.ndarray) -> dict[str, list]:
+    if len(max_rr_values) == 0:
+        return {"labels": MFE_BIN_LABELS, "counts": [0] * len(MFE_BIN_LABELS)}
+    counts, _ = np.histogram(np.clip(max_rr_values, 0.0, 1e6), bins=MFE_BIN_EDGES)
+    return {"labels": MFE_BIN_LABELS, "counts": [int(c) for c in counts]}
 
 
 @app.get("/")
@@ -92,6 +105,8 @@ async def run_backtest_endpoint(
     force_refresh: Annotated[bool, Form()] = False,
     custom_files: list[UploadFile] = File(default=[]),
 ) -> JSONResponse:
+    t_start = time.perf_counter()
+
     try:
         symbol_list: list[str] = json.loads(symbols)
         tf_list: list[str] = json.loads(timeframes)
@@ -102,21 +117,15 @@ async def run_backtest_endpoint(
     ml_threshold = round(max(0.50, min(0.80, float(ml_threshold))), 2)
     fee_rate = max(0.0, float(fee_pct)) / 100.0
 
+    # 1. Multithreaded Data Fetching
     fetcher = DataFetcher(data_dir=BASE_DIR / "data")
-    raw_charts: dict[tuple[str, str], pd.DataFrame] = {}
-    warnings: list[str] = []
-
-    for sym in symbol_list:
-        for tf in tf_list:
-            try:
-                raw_charts[(sym, tf)] = fetcher.fetch_ohlcv(
-                    symbol=sym,
-                    timeframe=tf,
-                    days=days,
-                    force_refresh=force_refresh,
-                )
-            except Exception as exc:
-                warnings.append(f"Skipped {sym} ({tf}): {exc}")
+    pairs = [(sym, tf) for sym in symbol_list for tf in tf_list]
+    raw_charts, warnings = fetcher.fetch_pairs_parallel(
+        pairs=pairs,
+        days=days,
+        force_refresh=force_refresh,
+        max_workers=8,
+    )
 
     for up in custom_files:
         if not up.filename:
@@ -133,168 +142,177 @@ async def run_backtest_endpoint(
             detail="No OHLCV data could be loaded. Select at least one symbol & timeframe or upload a valid CSV.",
         )
 
+    # 2. Multiprocessing Signal Generation + Pending-Trigger MFE Backtest
     strat_cfg = StrategyConfig(
         main_wick_mult=float(main_wick_mult),
         opp_wick_max=float(opp_wick_max),
         slope_bars=int(slope_bars),
         max_trigger_wait_bars=int(max_trigger_wait_bars),
     )
-    strategy = DhamnixSetupStrategy(config=strat_cfg)
-    enriched_charts = {k: strategy.generate_signals(df) for k, df in raw_charts.items()}
-
     bt_cfg = BacktestConfig(
         max_trigger_wait_bars=int(max_trigger_wait_bars),
         fee_rate=fee_rate,
     )
-    active_trades, setups_df = backtest_portfolio(enriched_charts, bt_cfg)
+    active_trades, setups_df = run_parallel_backtest(raw_charts, strat_cfg, bt_cfg)
     if active_trades.empty:
         raise HTTPException(
             status_code=400,
             detail="No active triggered trades were generated for the selected range/parameters.",
         )
 
+    # 3. Multiprocessing R:R Optimization (4 Independent Strategies)
     opt_df, optimal_by_setup = optimize_rr(
         active_trades=active_trades,
         setups_df=setups_df,
         config=bt_cfg,
         min_trades=15,
+        parallel=True,
     )
     opt_rr_map = {cat: optimal_by_setup[cat]["rr_target"] for cat in SETUP_CATEGORIES}
     evaluated = evaluate_fixed_rr_on_trades(
         active_trades, target_rr=opt_rr_map, fee_rate=bt_cfg.fee_rate
     )
 
-    ml_res: MLPipelineResult | None = None
-    if len(evaluated) >= 30:
-        thresholds = tuple(sorted({0.50, 0.55, 0.60, ml_threshold}))
-        ml_res = run_walk_forward_ml(
-            evaluated,
-            model_type=ml_model_type,  # type: ignore[arg-type]
-            thresholds=thresholds,
-            initial_capital=bt_cfg.initial_capital,
-            risk_per_trade=bt_cfg.risk_per_trade,
-        )
-    else:
-        warnings.append(
-            f"ML skipped: only {len(evaluated)} active trades (minimum 30 required)."
-        )
-
-    overall_m = compute_metrics(
-        evaluated,
+    # 4. Multiprocessing Independent ML Pipelines (4 Separate Models)
+    thresholds = tuple(sorted({0.50, 0.55, 0.60, ml_threshold}))
+    ml_by_strategy, ml_warnings = run_per_strategy_walk_forward_ml(
+        evaluated_trades=evaluated,
+        model_type=ml_model_type,  # type: ignore[arg-type]
+        thresholds=thresholds,
         initial_capital=bt_cfg.initial_capital,
         risk_per_trade=bt_cfg.risk_per_trade,
+        min_trades=25,
+        parallel=True,
     )
-    best_cat = max(
-        SETUP_CATEGORIES,
-        key=lambda c: optimal_by_setup.get(c, {}).get("expectancy_r", -999.0),
-    )
+    warnings.extend(ml_warnings)
 
-    ml_boost_pct = None
-    if ml_res is not None and ml_threshold in ml_res.filtered_metrics:
-        ml_boost_pct = round(
-            float(ml_res.filtered_metrics[ml_threshold]["win_rate_pct"])
-            - float(ml_res.baseline_metrics["win_rate_pct"]),
-            2,
-        )
+    # Build per-strategy isolated payloads
+    strategies_payload: dict[str, dict] = {}
+    oos_frames_for_log: list[pd.DataFrame] = []
 
-    setup_matrix = [
-        {
-            "setup_type": cat,
-            "label": SETUP_LABELS[cat],
-            **optimal_by_setup[cat],
-        }
-        for cat in SETUP_CATEGORIES
-    ]
-
-    rr_curves = {}
-    max_rr_hist = {}
     for cat in SETUP_CATEGORIES:
+        cat_eval = evaluated[evaluated["setup_type"] == cat].copy()
+        cat_opt = optimal_by_setup[cat]
+        cat_ml: MLPipelineResult | None = ml_by_strategy.get(cat)
+
         sub_opt = opt_df[opt_df["setup_type"] == cat].sort_values("rr_target")
-        rr_curves[cat] = {
+        rr_curve = {
             "label": SETUP_LABELS[cat],
             "rr": sub_opt["rr_target"].tolist(),
             "win_rate": sub_opt["win_rate_pct"].tolist(),
             "expectancy": sub_opt["expectancy_r"].tolist(),
         }
-        vals = evaluated.loc[evaluated["setup_type"] == cat, "max_rr"].to_numpy(
-            dtype=np.float64
-        )
-        max_rr_hist[cat] = np.round(np.clip(vals, 0.0, 12.0), 3).tolist()
-
-    chart_matrix = []
-    for (sym, tf), sub in evaluated.groupby(["symbol", "timeframe"], sort=True):
-        m = compute_metrics(sub, bt_cfg.initial_capital, bt_cfg.risk_per_trade)
-        chart_matrix.append(
-            {
-                "symbol": sym,
-                "timeframe": tf,
-                **m,
-            }
+        mfe_bins = _compute_mfe_bins(
+            cat_eval["max_rr"].to_numpy(dtype=np.float64) if not cat_eval.empty else np.array([])
         )
 
-    equity_traces = []
-    if ml_res is not None and not ml_res.oos_trades.empty:
-        base_sim = simulate_equity_curve(
-            ml_res.oos_trades, bt_cfg.initial_capital, bt_cfg.risk_per_trade
-        )
-        equity_traces.append(
-            {
-                "name": f"Raw Strategy OOS (n={len(base_sim)})",
-                "x": pd.to_datetime(base_sim["exit_time"])
-                .dt.strftime("%Y-%m-%d %H:%M")
-                .tolist(),
-                "y": np.round(base_sim["cum_r"], 2).tolist(),
-            }
-        )
-        filt_df = ml_res.filtered_trades.get(ml_threshold, pd.DataFrame())
-        if not filt_df.empty:
-            f_sim = simulate_equity_curve(
-                filt_df, bt_cfg.initial_capital, bt_cfg.risk_per_trade
+        cat_chart_matrix = []
+        if not cat_eval.empty:
+            for (sym, tf), sub_c in cat_eval.groupby(["symbol", "timeframe"], sort=True):
+                m_c = compute_metrics(sub_c, bt_cfg.initial_capital, bt_cfg.risk_per_trade)
+                cat_chart_matrix.append({"symbol": sym, "timeframe": tf, **m_c})
+
+        # Independent Equity Curves for this strategy
+        cat_eq_traces = []
+        if cat_ml is not None and not cat_ml.oos_trades.empty:
+            base_sim = simulate_equity_curve(
+                cat_ml.oos_trades, bt_cfg.initial_capital, bt_cfg.risk_per_trade
             )
-            equity_traces.append(
+            cat_eq_traces.append(
                 {
-                    "name": f"ML Filtered p≥{ml_threshold:.2f} (n={len(f_sim)})",
-                    "x": pd.to_datetime(f_sim["exit_time"])
+                    "name": f"{SETUP_LABELS[cat]} Raw OOS (n={len(base_sim)})",
+                    "x": pd.to_datetime(base_sim["exit_time"])
                     .dt.strftime("%Y-%m-%d %H:%M")
                     .tolist(),
-                    "y": np.round(f_sim["cum_r"], 2).tolist(),
+                    "y": np.round(base_sim["cum_r"], 2).tolist(),
                 }
             )
-    else:
-        sim = simulate_equity_curve(
-            evaluated, bt_cfg.initial_capital, bt_cfg.risk_per_trade
-        )
-        equity_traces.append(
-            {
-                "name": f"Raw Strategy (n={len(sim)})",
-                "x": pd.to_datetime(sim["exit_time"])
-                .dt.strftime("%Y-%m-%d %H:%M")
-                .tolist(),
-                "y": np.round(sim["cum_r"], 2).tolist(),
-            }
-        )
+            filt_df = cat_ml.filtered_trades.get(ml_threshold, pd.DataFrame())
+            if not filt_df.empty:
+                f_sim = simulate_equity_curve(
+                    filt_df, bt_cfg.initial_capital, bt_cfg.risk_per_trade
+                )
+                cat_eq_traces.append(
+                    {
+                        "name": f"{SETUP_LABELS[cat]} ML p≥{ml_threshold:.2f} (n={len(f_sim)})",
+                        "x": pd.to_datetime(f_sim["exit_time"])
+                        .dt.strftime("%Y-%m-%d %H:%M")
+                        .tolist(),
+                        "y": np.round(f_sim["cum_r"], 2).tolist(),
+                    }
+                )
+            oos_frames_for_log.append(
+                cat_ml.oos_trades[
+                    ["symbol", "timeframe", "setup_type", "entry_time", "ml_prob", "ml_pred_max_rr"]
+                ]
+            )
+        elif not cat_eval.empty:
+            sim = simulate_equity_curve(
+                cat_eval, bt_cfg.initial_capital, bt_cfg.risk_per_trade
+            )
+            cat_eq_traces.append(
+                {
+                    "name": f"{SETUP_LABELS[cat]} (n={len(sim)})",
+                    "x": pd.to_datetime(sim["exit_time"])
+                    .dt.strftime("%Y-%m-%d %H:%M")
+                    .tolist(),
+                    "y": np.round(sim["cum_r"], 2).tolist(),
+                }
+            )
 
-    ml_comparison = []
-    feat_imp = {"features": [], "scores": []}
-    if ml_res is not None:
-        ml_comparison.append(
-            {"strategy": "Raw Strategy (OOS)", **ml_res.baseline_metrics}
-        )
-        for t, m in sorted(ml_res.filtered_metrics.items()):
-            ml_comparison.append({"strategy": f"ML Filtered (p >= {t:.2f})", **m})
-        top_f = ml_res.feature_importances.head(12).iloc[::-1]
-        feat_imp = {
-            "features": top_f["feature"].tolist(),
-            "scores": [float(v) for v in top_f["importance"].tolist()],
+        ml_payload = None
+        ml_boost_pct = None
+        if cat_ml is not None:
+            if ml_threshold in cat_ml.filtered_metrics:
+                ml_boost_pct = round(
+                    float(cat_ml.filtered_metrics[ml_threshold]["win_rate_pct"])
+                    - float(cat_ml.baseline_metrics["win_rate_pct"]),
+                    2,
+                )
+            ml_comp = [{"strategy": f"{SETUP_LABELS[cat]} Raw (OOS)", **cat_ml.baseline_metrics}]
+            for t, m in sorted(cat_ml.filtered_metrics.items()):
+                ml_comp.append({"strategy": f"ML Filtered (p >= {t:.2f})", **m})
+            top_f = cat_ml.feature_importances.head(12).iloc[::-1]
+            ml_payload = {
+                "auc": cat_ml.classifier_auc,
+                "reg_mae": cat_ml.regressor_mae,
+                "ml_boost_pct": ml_boost_pct,
+                "ml_threshold": ml_threshold,
+                "comparison": ml_comp,
+                "feature_importances": {
+                    "features": top_f["feature"].tolist(),
+                    "scores": [float(v) for v in top_f["importance"].tolist()],
+                },
+            }
+
+        strategies_payload[cat] = {
+            "setup_type": cat,
+            "label": SETUP_LABELS[cat],
+            "metrics": {
+                **cat_opt,
+                "ml_boost_pct": ml_boost_pct,
+                "ml_threshold": ml_threshold,
+            },
+            "rr_curve": rr_curve,
+            "mfe_bins": mfe_bins,
+            "chart_matrix": cat_chart_matrix,
+            "equity_traces": cat_eq_traces,
+            "ml": ml_payload,
         }
 
-    trade_source = (
-        ml_res.oos_trades
-        if (ml_res is not None and not ml_res.oos_trades.empty)
-        else evaluated
-    )
+    # Merge each strategy's independent OOS ML predictions onto trade log
+    if oos_frames_for_log:
+        all_oos = pd.concat(oos_frames_for_log, ignore_index=True)
+        trade_df_export = evaluated.merge(
+            all_oos,
+            on=["symbol", "timeframe", "setup_type", "entry_time"],
+            how="left",
+        )
+    else:
+        trade_df_export = evaluated.copy()
+
     trade_log = []
-    for _, r in trade_source.sort_values("entry_time", ascending=False).head(1000).iterrows():
+    for _, r in trade_df_export.sort_values("entry_time", ascending=False).head(1500).iterrows():
         trade_log.append(
             {
                 "entry_time": str(r["entry_time"])[:16],
@@ -318,30 +336,25 @@ async def run_backtest_endpoint(
             }
         )
 
+    elapsed = round(time.perf_counter() - t_start, 2)
+    cpu_cores = os.cpu_count() or 1
+    summary_log = (
+        f"Completed {len(raw_charts)} charts & 4 strategy pipelines in "
+        f"{elapsed:.2f}s using {cpu_cores} CPU cores"
+    )
+    print(f"[Pipeline] {summary_log}")
+
     return JSONResponse(
         {
-            "kpis": {
-                "total_trades": overall_m["total_trades"],
-                "best_setup_key": best_cat,
-                "best_setup_label": SETUP_LABELS[best_cat],
-                "win_rate_pct": overall_m["win_rate_pct"],
-                "avg_max_rr": overall_m["avg_max_rr"],
-                "best_opt_rr": optimal_by_setup[best_cat]["rr_target"],
-                "net_r_total": overall_m["net_r_total"],
-                "net_return_pct": overall_m["net_return_pct"],
-                "ml_boost_pct": ml_boost_pct,
-                "ml_threshold": ml_threshold,
-                "ml_auc": ml_res.classifier_auc if ml_res else None,
-                "ml_reg_mae": ml_res.regressor_mae if ml_res else None,
-            },
-            "setup_matrix": setup_matrix,
-            "rr_curves": rr_curves,
-            "max_rr_hist": max_rr_hist,
-            "chart_matrix": chart_matrix,
-            "equity_traces": equity_traces,
-            "ml_comparison": ml_comparison,
-            "feature_importances": feat_imp,
+            "strategies": strategies_payload,
+            "mfe_bin_labels": MFE_BIN_LABELS,
             "trade_log": trade_log,
             "warnings": warnings,
+            "execution_stats": {
+                "elapsed_seconds": elapsed,
+                "charts_count": len(raw_charts),
+                "cpu_cores": cpu_cores,
+                "summary_log": summary_log,
+            },
         }
     )

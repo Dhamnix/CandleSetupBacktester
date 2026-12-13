@@ -112,6 +112,7 @@
         <div class="top-bar-left">
           <span class="status-pill"><span class="pulse-dot"></span>CCXT Ready</span>
           <span id="configSummary" class="config-summary">3 Assets • 2 Timeframes • 90 Days</span>
+          <span id="execTimeBadge" class="exec-badge hidden"></span>
         </div>
         <div class="top-bar-right">
           <button type="button" id="topExportBtn" class="btn-export" disabled>Export CSV</button>
@@ -161,7 +162,16 @@
         </section>
 
         <div id="resultsContainer" class="hidden">
-          <section class="kpi-grid" id="kpiGrid"></section>
+          <section class="scorecard-grid" id="scorecardGrid"></section>
+
+          <div class="strategy-filter-bar" id="strategyFilterBar">
+            <span class="filter-label">Active View:</span>
+            <button type="button" class="strat-pill active" data-strategy="all">All 4 Strategies</button>
+            <button type="button" class="strat-pill p-green" data-strategy="long_green">Green Long</button>
+            <button type="button" class="strat-pill p-amber" data-strategy="long_yellow">Yellow Long</button>
+            <button type="button" class="strat-pill p-red" data-strategy="short_red">Red Short</button>
+            <button type="button" class="strat-pill p-orange" data-strategy="short_yellow">Yellow Short</button>
+          </div>
 
           <nav class="tabs">
             <button class="tab-btn active" data-tab="tabSetups">Overview &amp; 4-Setup Matrix</button>
