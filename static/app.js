@@ -1624,18 +1624,23 @@ async function openTradeChartModal(tradesList, index) {
   container.innerHTML = "";
 
   try {
-    const setupParam = toUnixSec(trade.setup_ts) ?? trade.setup_time ?? trade.entry_time;
-    const entryParam = toUnixSec(trade.entry_ts) ?? trade.entry_time;
-    const exitParam = toUnixSec(trade.exit_ts) ?? trade.exit_time ?? trade.entry_time;
+    const parseIsoSec = (s) => {
+      if (!s) return null;
+      const ms = Date.parse(String(s).replace(" ", "T") + (String(s).includes("Z") ? "" : "Z"));
+      return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
+    };
+    const setupParam = toUnixSec(trade.setup_ts) ?? parseIsoSec(trade.setup_time) ?? parseIsoSec(trade.entry_time);
+    const entryParam = toUnixSec(trade.entry_ts) ?? parseIsoSec(trade.entry_time);
+    const exitParam = toUnixSec(trade.exit_ts) ?? parseIsoSec(trade.exit_time) ?? parseIsoSec(trade.entry_time);
     const qs = new URLSearchParams({
       symbol: trade.symbol,
       timeframe: trade.timeframe,
-      setup_time: String(setupParam),
-      entry_time: String(entryParam),
-      exit_time: String(exitParam),
+      setup_ts: String(setupParam),
+      entry_ts: String(entryParam),
+      exit_ts: String(exitParam),
       entry_price: String(trade.entry_price),
       bars_before: "50",
-      bars_after: "30",
+      bars_after: "40",
     });
     const resp = await fetch(`/api/trade-chart?${qs.toString()}`);
     const data = await resp.json();

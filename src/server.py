@@ -466,9 +466,9 @@ def _execute_pipeline_core(
                 "setup_time": str(r["setup_time"])[:16],
                 "entry_time": str(r["entry_time"])[:16],
                 "exit_time": str(r["exit_time"])[:16],
-                "setup_ts": int(pd.Timestamp(r["setup_time"]).timestamp()),
-                "entry_ts": int(pd.Timestamp(r["entry_time"]).timestamp()),
-                "exit_ts": int(pd.Timestamp(r["exit_time"]).timestamp()),
+                "setup_ts": int(r["setup_ts"]) if "setup_ts" in r and pd.notna(r["setup_ts"]) else int(pd.Timestamp(r["setup_time"]).timestamp()),
+                "entry_ts": int(r["entry_ts"]) if "entry_ts" in r and pd.notna(r["entry_ts"]) else int(pd.Timestamp(r["entry_time"]).timestamp()),
+                "exit_ts": int(r["exit_ts"]) if "exit_ts" in r and pd.notna(r["exit_ts"]) else int(pd.Timestamp(r["exit_time"]).timestamp()),
                 "symbol": str(r["symbol"]),
                 "timeframe": str(r["timeframe"]),
                 "strategy_id": sid,
@@ -699,12 +699,15 @@ def _parse_ts_seconds(val: str) -> int:
 async def get_trade_chart(
     symbol: str,
     timeframe: str,
-    setup_time: str,
-    exit_time: str,
+    setup_ts: int | None = None,
+    exit_ts: int | None = None,
+    entry_ts: int | None = None,
+    setup_time: str | None = None,
+    exit_time: str | None = None,
     entry_time: str | None = None,
     entry_price: float | None = None,
     bars_before: int = 50,
-    bars_after: int = 30,
+    bars_after: int = 40,
 ) -> JSONResponse:
     fetcher = DataFetcher(data_dir=BASE_DIR / "data")
     df: pd.DataFrame | None = None
@@ -717,7 +720,6 @@ async def get_trade_chart(
         cache_path = fetcher._cache_path(symbol, timeframe)
         if cache_path.exists():
             df = pd.read_csv(cache_path)
-            df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True)
         else:
             custom_map = fetcher.load_custom_csvs()
             if (symbol, timeframe) in custom_map:
@@ -730,45 +732,68 @@ async def get_trade_chart(
         )
 
     df = df.copy()
-    ts_utc = pd.to_datetime(df["timestamp"], utc=True)
-    df["time_sec"] = (
-        ts_utc - pd.Timestamp("1970-01-01", tz="UTC")
-    ).dt.total_seconds().astype("int64")
+    if pd.api.types.is_numeric_dtype(df["timestamp"]):
+        raw_num = df["timestamp"].astype("int64")
+        df["ts_sec"] = (raw_num // 1000).astype("int64") if int(raw_num.max()) > 10**11 else raw_num
+    else:
+        ts_utc = pd.to_datetime(df["timestamp"], utc=True)
+        df["ts_sec"] = (
+            ts_utc - pd.Timestamp("1970-01-01", tz="UTC")
+        ).dt.total_seconds().astype("int64")
+
     df = (
-        df.drop_duplicates(subset=["time_sec"])
-        .sort_values("time_sec")
+        df.drop_duplicates(subset=["ts_sec"])
+        .sort_values("ts_sec")
         .reset_index(drop=True)
     )
-    ts_sec = df["time_sec"].to_numpy(dtype=np.int64)
+    ts_sec = df["ts_sec"].to_numpy(dtype=np.int64)
 
     sma7 = tv_sma(df["close"].astype(np.float64), 7)
     sma7_up = sma7 > sma7.shift(1)
 
-    setup_sec = _parse_ts_seconds(setup_time)
-    exit_sec = _parse_ts_seconds(exit_time)
-    entry_sec = _parse_ts_seconds(entry_time) if entry_time else None
+    if setup_ts is not None:
+        setup_sec = int(setup_ts) // 1000 if int(setup_ts) > 10**11 else int(setup_ts)
+    elif setup_time is not None:
+        setup_sec = _parse_ts_seconds(setup_time)
+    else:
+        raise HTTPException(status_code=400, detail="setup_ts or setup_time is required.")
 
-    if setup_sec < int(ts_sec[0]) or setup_sec > int(ts_sec[-1]):
+    if exit_ts is not None:
+        exit_sec = int(exit_ts) // 1000 if int(exit_ts) > 10**11 else int(exit_ts)
+    elif exit_time is not None:
+        exit_sec = _parse_ts_seconds(exit_time)
+    else:
+        exit_sec = setup_sec
+
+    if entry_ts is not None:
+        entry_sec = int(entry_ts) // 1000 if int(entry_ts) > 10**11 else int(entry_ts)
+    elif entry_time is not None:
+        entry_sec = _parse_ts_seconds(entry_time)
+    else:
+        entry_sec = None
+
+    bar_sec = int(np.median(np.diff(ts_sec))) if len(ts_sec) > 1 else 3600
+    setup_idx = int(np.abs(ts_sec - setup_sec).argmin())
+    if abs(int(ts_sec[setup_idx]) - setup_sec) > max(60, bar_sec):
         raise HTTPException(
             status_code=404,
-            detail=f"setup_time {setup_time} is outside cached range for {symbol} ({timeframe}).",
+            detail=f"setup_ts {setup_sec} is outside cached range for {symbol} ({timeframe}).",
         )
 
-    setup_idx = int(np.searchsorted(ts_sec, setup_sec, side="left"))
-    setup_idx = max(0, min(len(df) - 1, setup_idx))
-
-    exit_idx = int(np.searchsorted(ts_sec, exit_sec, side="left"))
-    exit_idx = max(setup_idx, min(len(df) - 1, exit_idx))
+    exit_idx = int(np.abs(ts_sec - exit_sec).argmin())
+    if len(df) > setup_idx + 1:
+        exit_idx = max(setup_idx + 1, min(len(df) - 1, exit_idx))
 
     if entry_sec is not None:
-        entry_idx = int(np.searchsorted(ts_sec, entry_sec, side="left"))
-        entry_idx = max(setup_idx + 1, min(len(df) - 1, entry_idx))
+        entry_idx = int(np.abs(ts_sec - entry_sec).argmin())
+        if len(df) > setup_idx + 1:
+            entry_idx = max(setup_idx + 1, min(len(df) - 1, entry_idx))
         snapped_entry_ts = int(ts_sec[entry_idx])
     else:
         snapped_entry_ts = None
 
     start_idx = max(0, setup_idx - max(0, bars_before))
-    end_idx = min(len(df), exit_idx + max(0, bars_after) + 1)
+    end_idx = min(len(df), exit_idx + max(0, bars_after))
 
     sliced = df.iloc[start_idx:end_idx]
     if entry_price is not None and not sliced.empty:
@@ -785,7 +810,7 @@ async def get_trade_chart(
     candles = []
     sma7_points = []
     for idx, r in sliced.iterrows():
-        t_val = int(ts_sec[idx])
+        t_val = int(r["ts_sec"])
         candles.append(
             {
                 "time": t_val,
