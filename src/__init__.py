@@ -1,0 +1,1 @@
+"""CandleSetupBacktester core package."""

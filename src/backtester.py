@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-from strategy import SETUP_CATEGORIES
+from src.strategy import SETUP_CATEGORIES
 
 
 ML_FEATURE_COLUMNS = [

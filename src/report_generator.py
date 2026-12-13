@@ -11,9 +11,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from backtester import compute_metrics, simulate_equity_curve
-from ml_pipeline import MLPipelineResult
-from strategy import SETUP_CATEGORIES, SETUP_LABELS
+from src.backtester import compute_metrics, simulate_equity_curve
+from src.ml_pipeline import MLPipelineResult
+from src.strategy import SETUP_CATEGORIES, SETUP_LABELS
 
 
 def generate_html_dashboard(

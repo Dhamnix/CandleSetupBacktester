@@ -12,17 +12,17 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from backtester import (
+from src.backtester import (
     BacktestConfig,
     backtest_chart,
     evaluate_fixed_rr_on_trades,
 )
-from data_fetcher import parse_ohlcv_csv
-from indicators import tv_rma, tv_rsi
-from ml_pipeline import run_walk_forward_ml
-from optimizer import optimize_rr
-from report_generator import generate_html_dashboard
-from strategy import DhamnixSetupStrategy, StrategyConfig
+from src.data_fetcher import parse_ohlcv_csv
+from src.indicators import tv_rma, tv_rsi
+from src.ml_pipeline import run_walk_forward_ml
+from src.optimizer import optimize_rr
+from src.report_generator import generate_html_dashboard
+from src.strategy import DhamnixSetupStrategy, StrategyConfig
 
 
 def _make_synthetic_ohlcv(n: int = 1200, seed: int = 42) -> pd.DataFrame:
@@ -181,11 +181,11 @@ class TestPendingBacktesterOptimizerML(unittest.TestCase):
             self.assertEqual(tf, "1h")
             self.assertEqual(len(parsed_df), 50)
 
-        import app  # noqa: F401 - verify Streamlit GUI module imports cleanly
+        import src.app  # noqa: F401 - verify Streamlit GUI module imports cleanly
 
     def test_fastapi_server_endpoints(self) -> None:
         from fastapi.testclient import TestClient
-        import server
+        import src.server as server
 
         client = TestClient(server.app)
         res_root = client.get("/")

@@ -45,14 +45,14 @@ Running `main.py` automatically starts the FastAPI server and opens the HTML UI 
 Or launch `uvicorn` directly:
 
 ```powershell
-.\.venv\Scripts\uvicorn.exe server:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\uvicorn.exe src.server:app --host 127.0.0.1 --port 8000
 ```
 
 ### Interactive Web GUI (Streamlit)
 
 ```powershell
 .\.venv\Scripts\Activate.ps1
-streamlit run app.py
+streamlit run src/app.py
 ```
 
 ### CLI Pipeline (Headless)

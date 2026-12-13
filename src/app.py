@@ -14,22 +14,22 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from backtester import (
+from src.backtester import (
     BacktestConfig,
     backtest_portfolio,
     compute_metrics,
     evaluate_fixed_rr_on_trades,
     simulate_equity_curve,
 )
-from data_fetcher import (
+from src.data_fetcher import (
     SUPPORTED_TIMEFRAMES,
     TOP_10_COINS,
     DataFetcher,
     parse_ohlcv_csv,
 )
-from ml_pipeline import MLPipelineResult, run_walk_forward_ml
-from optimizer import optimize_rr
-from strategy import (
+from src.ml_pipeline import MLPipelineResult, run_walk_forward_ml
+from src.optimizer import optimize_rr
+from src.strategy import (
     SETUP_CATEGORIES,
     SETUP_LABELS,
     DhamnixSetupStrategy,

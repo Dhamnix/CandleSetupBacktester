@@ -26,26 +26,26 @@ AutoBackTester/
 ├── README.md                 # User quickstart & launch commands
 ├── description.md            # This AI-Context Blueprint
 ├── requirements.txt          # Python dependencies
-├── .gitignore                # Ignores .venv/, data/, data_cache/, __pycache__/, generated reports
-├── strategy.py               # [USER-EDITABLE] Pine Script v6 signal rules, SL/trigger levels, expiry
-├── indicators.py             # Exact TradingView RMA/EMA/SMA/RSI/ATR/ADX implementations
-├── data_fetcher.py           # ccxt multi-exchange OHLCV downloader, pagination, /data/ cache, CSV parser
-├── backtester.py             # Pending-trigger execution engine, MFE (max_rr), fixed-R:R & equity metrics
-├── optimizer.py              # R:R (1.0–10.0, step 0.25) & Expectancy sweep per setup category
-├── ml_pipeline.py            # Dual-task Walk-Forward ML (Classifier + Regressor) with exit-time purging
-├── server.py                 # FastAPI web server (serves static/ + /api/config + /api/run-backtest)
-├── static/
-│   ├── index.html            # Dark-mode control panel & 4-tab interactive Plotly dashboard
-│   ├── style.css             # Responsive dark-mode styling
-│   └── app.js                # Vanilla JS state, FormData API calls, Plotly charts, CSV export, table filters
-├── app.py                    # Alternative Streamlit + Plotly Web GUI (streamlit run app.py)
-├── report_generator.py       # Standalone dark-mode HTML dashboard generator (dashboard.html)
+├── .gitignore                # Ignores .venv/, data/, outputs/, __pycache__/, generated reports
 ├── main.py                   # Default launcher (starts FastAPI + opens browser) & --cli batch mode
+├── src/                      # Core Python package
+│   ├── __init__.py
+│   ├── strategy.py           # [USER-EDITABLE] Pine Script v6 signal rules, SL/trigger levels, expiry
+│   ├── indicators.py         # Exact TradingView RMA/EMA/SMA/RSI/ATR/ADX implementations
+│   ├── data_fetcher.py       # ccxt multi-exchange OHLCV downloader, pagination, /data/ cache, CSV parser
+│   ├── backtester.py         # Pending-trigger execution engine, MFE (max_rr), fixed-R:R & equity metrics
+│   ├── optimizer.py          # R:R (1.0–10.0, step 0.25) & Expectancy sweep per setup category
+│   ├── ml_pipeline.py        # Dual-task Walk-Forward ML (Classifier + Regressor) with exit-time purging
+│   ├── report_generator.py   # Standalone dark-mode HTML dashboard generator (dashboard.html)
+│   ├── server.py             # FastAPI web server (serves static/ + /api/config + /api/run-backtest)
+│   └── app.py                # Alternative Streamlit + Plotly Web GUI (streamlit run src/app.py)
+├── static/
+│   ├── index.html            # Dark-mode control panel & 5-tab interactive Plotly terminal UI
+│   ├── style.css             # Responsive obsidian/glassmorphic dark-mode styling
+│   └── app.js                # Vanilla JS state, drag-drop, FormData API calls, Plotly charts, CSV export
 ├── tests/
 │   └── test_strategy.py      # Unit & integration tests (indicators, MFE, ML, FastAPI TestClient)
-├── data/                     # Local OHLCV CSV cache + data/custom/ for user CSVs (gitignored)
-├── data_loader.py            # [Legacy v1] Superseded by data_fetcher.py
-└── ml_model.py               # [Legacy v1] Superseded by ml_pipeline.py
+└── data/                     # Local OHLCV CSV cache + data/custom/ for user CSVs (gitignored)
 ```
 
 ### Detailed Module Breakdown

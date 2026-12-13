@@ -14,7 +14,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from indicators import tv_adx, tv_atr, tv_ema, tv_rsi, tv_sma
+from src.indicators import tv_adx, tv_atr, tv_ema, tv_rsi, tv_sma
 
 
 SETUP_CATEGORIES = (

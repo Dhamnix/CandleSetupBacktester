@@ -9,8 +9,8 @@ from typing import Iterable
 import numpy as np
 import pandas as pd
 
-from backtester import BacktestConfig, compute_metrics, evaluate_fixed_rr_on_trades
-from strategy import SETUP_CATEGORIES, SETUP_LABELS
+from src.backtester import BacktestConfig, compute_metrics, evaluate_fixed_rr_on_trades
+from src.strategy import SETUP_CATEGORIES, SETUP_LABELS
 
 
 DEFAULT_RR_GRID = [round(float(x), 2) for x in np.arange(1.0, 10.01, 0.25)]

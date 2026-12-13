@@ -19,17 +19,17 @@ import webbrowser
 import pandas as pd
 import uvicorn
 
-from backtester import (
+from src.backtester import (
     BacktestConfig,
     backtest_portfolio,
     compute_metrics,
     evaluate_fixed_rr_on_trades,
 )
-from data_fetcher import DEFAULT_SYMBOLS, DEFAULT_TIMEFRAMES, DataFetcher
-from ml_pipeline import MLPipelineResult, run_walk_forward_ml
-from optimizer import optimize_rr
-from report_generator import generate_html_dashboard
-from strategy import (
+from src.data_fetcher import DEFAULT_SYMBOLS, DEFAULT_TIMEFRAMES, DataFetcher
+from src.ml_pipeline import MLPipelineResult, run_walk_forward_ml
+from src.optimizer import optimize_rr
+from src.report_generator import generate_html_dashboard
+from src.strategy import (
     SETUP_CATEGORIES,
     SETUP_LABELS,
     DhamnixSetupStrategy,
@@ -237,7 +237,7 @@ def launch_web_ui(host: str = "127.0.0.1", port: int = 8000, open_browser: bool 
     print(f"Starting CandleSetupBacktester Web UI at {url} ...")
     if open_browser:
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()
-    uvicorn.run("server:app", host=host, port=port, reload=False)
+    uvicorn.run("src.server:app", host=host, port=port, reload=False)
 
 
 def parse_args() -> argparse.Namespace:
@@ -271,7 +271,7 @@ def parse_args() -> argparse.Namespace:
         default=[0.50, 0.55, 0.60],
     )
     parser.add_argument("--refresh", action="store_true")
-    parser.add_argument("--output-dir", type=Path, default=Path("."))
+    parser.add_argument("--output-dir", type=Path, default=Path("outputs"))
     return parser.parse_args()
 
 

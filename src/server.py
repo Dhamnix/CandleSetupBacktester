@@ -18,22 +18,22 @@ from fastapi.staticfiles import StaticFiles
 import numpy as np
 import pandas as pd
 
-from backtester import (
+from src.backtester import (
     BacktestConfig,
     backtest_portfolio,
     compute_metrics,
     evaluate_fixed_rr_on_trades,
     simulate_equity_curve,
 )
-from data_fetcher import (
+from src.data_fetcher import (
     SUPPORTED_TIMEFRAMES,
     TOP_10_COINS,
     DataFetcher,
     parse_ohlcv_csv,
 )
-from ml_pipeline import MLPipelineResult, run_walk_forward_ml
-from optimizer import optimize_rr
-from strategy import (
+from src.ml_pipeline import MLPipelineResult, run_walk_forward_ml
+from src.optimizer import optimize_rr
+from src.strategy import (
     SETUP_CATEGORIES,
     SETUP_LABELS,
     DhamnixSetupStrategy,
@@ -41,7 +41,7 @@ from strategy import (
 )
 
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
 STATIC_DIR.mkdir(parents=True, exist_ok=True)
 
