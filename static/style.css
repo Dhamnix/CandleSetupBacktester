@@ -612,6 +612,25 @@ input[type="range"]::-webkit-slider-thumb {
   border-radius: 6px;
 }
 .verdict-pill b { font-family: var(--font-mono); color: var(--text); }
+.verdict-dropoff {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.dropoff-item {
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  padding: 4px 10px;
+  border-radius: 6px;
+}
+.dropoff-item.is-peak {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.dropoff-item b { font-family: var(--font-mono); }
 .verdict-right { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
 .verdict-stat { display: flex; flex-direction: column; gap: 3px; }
 .verdict-stat-label { font-size: 11px; color: var(--muted); }

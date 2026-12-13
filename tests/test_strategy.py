@@ -271,6 +271,13 @@ class TestAgnosticEngineAndServer(unittest.TestCase):
         payload = res_run.json()
         self.assertIn("strategies", payload)
         self.assertIn("optimization_summary", payload)
+        self.assertIn("universal_peak", payload)
+        up = payload["universal_peak"]
+        self.assertIn("universal_peak_rr", up)
+        self.assertIn("peak_net_profit_r", up)
+        self.assertIn("dropoff", up)
+        self.assertEqual(len(up["universal_rr_curve"]["rr"]), 91)
+        self.assertEqual(len(up["per_strategy_peaks"]), 4)
         self.assertIn("granular_matrix", payload)
         self.assertEqual(len(payload["granular_matrix"]), 4)
         gm0 = payload["granular_matrix"][0]

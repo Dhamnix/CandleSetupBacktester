@@ -24,6 +24,7 @@ from strategies.base_strategy import BaseStrategy
 
 
 DEFAULT_RR_GRID = [round(float(x), 2) for x in np.arange(1.0, 10.01, 0.25)]
+FINE_RR_GRID = [round(float(x), 1) for x in np.arange(1.0, 10.05, 0.1)]
 
 AUTO_TUNE_SPACE = {
     "main_wick_mult": [1.5, 2.0, 2.5, 3.0, 3.5, 4.0],
@@ -664,4 +665,138 @@ def compute_final_optimization_summary(
         "winner": winner,
         "leaderboard": leaderboard,
         "per_strategy_best_rr": per_strategy,
+    }
+
+
+def _sweep_fine_rr_curve(
+    trades_df: pd.DataFrame,
+    config: BacktestConfig,
+    rr_grid: list[float],
+) -> tuple[dict[str, list[float]], dict[str, float]]:
+    """Sweep a 0.1-step fixed R:R curve over `trades_df` and return (curve, peak_stats)."""
+    rr_vals: list[float] = []
+    net_r_vals: list[float] = []
+    wr_vals: list[float] = []
+    exp_vals: list[float] = []
+    dd_vals: list[float] = []
+
+    if trades_df.empty:
+        return (
+            {
+                "rr": rr_grid,
+                "net_profit_r": [0.0] * len(rr_grid),
+                "win_rate_pct": [0.0] * len(rr_grid),
+                "expectancy_r": [0.0] * len(rr_grid),
+                "max_drawdown_r": [0.0] * len(rr_grid),
+            },
+            {
+                "peak_rr": 2.0,
+                "peak_net_r": 0.0,
+                "peak_win_rate_pct": 0.0,
+                "peak_expectancy_r": 0.0,
+                "peak_max_drawdown_r": 0.0,
+            },
+        )
+
+    best_idx = 0
+    best_score = (-1e12, -1e12, -1e12)
+
+    for idx, rr in enumerate(rr_grid):
+        evaluated = evaluate_fixed_rr_on_trades(
+            trades_df, target_rr=rr, fee_rate=config.fee_rate
+        )
+        m = compute_metrics(
+            evaluated,
+            initial_capital=config.initial_capital,
+            risk_per_trade=config.risk_per_trade,
+        )
+        rr_vals.append(float(rr))
+        net_r_vals.append(float(m["net_r_total"]))
+        wr_vals.append(float(m["win_rate_pct"]))
+        exp_vals.append(float(m["expectancy_r"]))
+        dd_vals.append(float(m["max_drawdown_r"]))
+
+        score = (float(m["net_r_total"]), float(m["expectancy_r"]), float(m["win_rate_pct"]))
+        if score > best_score:
+            best_score = score
+            best_idx = idx
+
+    curve = {
+        "rr": rr_vals,
+        "net_profit_r": net_r_vals,
+        "win_rate_pct": wr_vals,
+        "expectancy_r": exp_vals,
+        "max_drawdown_r": dd_vals,
+    }
+    peak_stats = {
+        "peak_rr": rr_vals[best_idx],
+        "peak_net_r": net_r_vals[best_idx],
+        "peak_win_rate_pct": wr_vals[best_idx],
+        "peak_expectancy_r": exp_vals[best_idx],
+        "peak_max_drawdown_r": dd_vals[best_idx],
+    }
+    return curve, peak_stats
+
+
+def compute_universal_rr_peak(
+    active_trades: pd.DataFrame,
+    strategy_ids: list[str],
+    strategies_meta: dict[str, dict[str, Any]],
+    config: BacktestConfig,
+    rr_grid: Iterable[float] = FINE_RR_GRID,
+) -> dict[str, Any]:
+    """
+    Find the single universal fixed Take-Profit R:R (R*) across all active
+    trades where portfolio Net Profit (R) reaches its mathematical peak,
+    plus the exact 0.1-step peak independently for each strategy.
+    """
+    grid = list(rr_grid)
+    curve, peak = _sweep_fine_rr_curve(active_trades, config, grid)
+
+    peak_rr = peak["peak_rr"]
+    early_rr = 1.5 if peak_rr >= 2.0 else 1.0
+    late_rr = 5.0 if peak_rr <= 4.0 else 8.0
+
+    def _lookup_net_r(target_r: float) -> float:
+        if target_r in curve["rr"]:
+            return curve["net_profit_r"][curve["rr"].index(target_r)]
+        # Nearest point in grid
+        nearest_i = min(range(len(curve["rr"])), key=lambda i: abs(curve["rr"][i] - target_r))
+        return curve["net_profit_r"][nearest_i]
+
+    per_strategy_peaks: dict[str, dict[str, Any]] = {}
+    for sid in strategy_ids:
+        sub = (
+            active_trades[active_trades["strategy_id"] == sid]
+            if not active_trades.empty
+            else pd.DataFrame()
+        )
+        s_curve, s_peak = _sweep_fine_rr_curve(sub, config, grid)
+        meta = strategies_meta.get(sid, {})
+        per_strategy_peaks[sid] = {
+            "strategy_id": sid,
+            "name": meta.get("name", sid),
+            "color": meta.get("color", "#4f7df3"),
+            **s_peak,
+            "curve": {
+                "rr": s_curve["rr"],
+                "net_profit_r": s_curve["net_profit_r"],
+            },
+        }
+
+    return {
+        "universal_peak_rr": peak["peak_rr"],
+        "peak_net_profit_r": peak["peak_net_r"],
+        "peak_win_rate_pct": peak["peak_win_rate_pct"],
+        "peak_expectancy_r": peak["peak_expectancy_r"],
+        "peak_max_drawdown_r": peak["peak_max_drawdown_r"],
+        "total_trades": len(active_trades),
+        "dropoff": {
+            "early_rr": early_rr,
+            "early_net_r": _lookup_net_r(early_rr),
+            "late_rr": late_rr,
+            "late_net_r": _lookup_net_r(late_rr),
+        },
+        "universal_rr_curve": curve,
+        "per_strategy_peaks": per_strategy_peaks,
     }

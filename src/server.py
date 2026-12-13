@@ -43,6 +43,7 @@ from src.ml_pipeline import MLPipelineResult, run_per_strategy_walk_forward_ml
 from src.optimizer import (
     auto_tune_strategies,
     compute_final_optimization_summary,
+    compute_universal_rr_peak,
     optimize_granular_matrix,
     optimize_strategies,
 )
@@ -264,6 +265,12 @@ def _execute_pipeline_core(
         strategies_meta=strategies_meta,
         best_params_by_strategy=best_params_by_strategy,
     )
+    universal_peak = compute_universal_rr_peak(
+        active_trades=active_trades,
+        strategy_ids=selected_sids,
+        strategies_meta=strategies_meta,
+        config=bt_cfg,
+    )
     granular_matrix = optimize_granular_matrix(
         active_trades=active_trades,
         setups_df=setups_df,
@@ -464,6 +471,7 @@ def _execute_pipeline_core(
     return {
         "strategies": strategies_payload,
         "optimization_summary": optimization_summary,
+        "universal_peak": universal_peak,
         "granular_matrix": granular_matrix,
         "tune_history": tune_history,
         "auto_tuned": auto_tune,

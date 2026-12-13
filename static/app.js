@@ -115,6 +115,19 @@ const TRANSLATIONS = {
     chartHeatmapAll: "Net R Heatmap Across Selected Strategies",
     chartEquityAll: "Independent Strategy Cumulative R Equity Curves",
     chartFeatImp: "Top ML Feature Importances",
+    peakKicker: "GLOBAL FIXED R:R PROFIT PEAK OPTIMIZER",
+    peakTitle: "Single Universal Fixed R:R (R*) for Maximum Profit",
+    peakSub: "Close ALL trades at this exact fixed R:R for Maximum Profit",
+    peakLblRR: "Universal Fixed R:R (R*)",
+    peakLblNet: "Total Net Profit at R*",
+    peakLblWR: "Win Rate at R*",
+    peakEarly: "Early Exit",
+    peakAt: "Peak",
+    peakLate: "Hold Longer",
+    chartPeakTitle: "Total Net Profit (R) vs. Fixed Target R:R (1.0 – 10.0, Step 0.1)",
+    chartPeakY: "Total Net Profit (R)",
+    chartPeakX: "Fixed Target R:R",
+    chartPeakPortfolio: "All Portfolio Trades",
     summaryFmt: (s, c, t, d) => `${s} Strategies • ${c} Assets • ${t} Timeframes • ${d} Days`,
     execFmt: (e) => `${e.elapsed_seconds}s • ${e.charts_count} Charts • ${e.strategies_count} Strategies • ${e.cpu_cores} Cores`,
   },
@@ -234,6 +247,19 @@ const TRANSLATIONS = {
     chartHeatmapAll: "نقشه حرارتی سود خالص (R)",
     chartEquityAll: "منحنی رشد سرمایه مستقل هر استراتژی (R)",
     chartFeatImp: "مهم‌ترین ویژگی‌های مدل یادگیری ماشین",
+    peakKicker: "بهینه‌ساز قله سود با R:R ثابت سراسری",
+    peakTitle: "تک‌نسبت ثابت سراسری (R*) برای حداکثر سود",
+    peakSub: "تمام معاملات را دقیقاً در این R:R ثابت ببندید تا حداکثر سود حاصل شود",
+    peakLblRR: "R:R ثابت سراسری (R*)",
+    peakLblNet: "سود خالص کل در R*",
+    peakLblWR: "وین‌ریت در R*",
+    peakEarly: "خروج زودتر",
+    peakAt: "قله سود",
+    peakLate: "نگهداری بیشتر",
+    chartPeakTitle: "نمودار سود خالص کل (R) در برابر R:R ثابت هدف (۱.۰ تا ۱۰.۰ با گام ۰.۱)",
+    chartPeakY: "سود خالص کل (R)",
+    chartPeakX: "R:R ثابت هدف",
+    chartPeakPortfolio: "کل پورتفوی معاملات",
     summaryFmt: (s, c, t, d) => `${s} استراتژی • ${c} دارایی • ${t} تایم‌فریم • ${d} روز`,
     execFmt: (e) => `${e.elapsed_seconds} ثانیه • ${e.charts_count} چارت • ${e.strategies_count} استراتژی • ${e.cpu_cores} هسته`,
   },
@@ -358,6 +384,7 @@ function applyLanguage(lang) {
       document.getElementById("execTimeBadge").textContent = t("execFmt")(lastPayload.execution_stats);
     }
     renderScorecardGrid(lastPayload);
+    renderPeakBanner(lastPayload);
     populateTradeSetupFilter(lastPayload);
     populateGranularFilters(lastPayload);
     populateTuneHistoryFilters(lastPayload);
@@ -725,6 +752,7 @@ document.getElementById("backtestForm").addEventListener("submit", async (e) => 
     document.getElementById("topExportBtn").disabled = false;
 
     renderScorecardGrid(data);
+    renderPeakBanner(data);
     populateTradeSetupFilter(data);
     populateGranularFilters(data);
     populateTuneHistoryFilters(data);
@@ -747,6 +775,44 @@ document.getElementById("backtestForm").addEventListener("submit", async (e) => 
     runBtn.disabled = false;
   }
 });
+
+function renderPeakBanner(data) {
+  const p = data.universal_peak;
+  const el = document.getElementById("peakBanner");
+  if (!p || !el) return;
+  const netColor = p.peak_net_profit_r >= 0 ? "var(--pos)" : "var(--neg)";
+  const d = p.dropoff || {};
+
+  el.innerHTML = `
+    <div class="verdict-left">
+      <span class="verdict-kicker">${t("peakKicker")}</span>
+      <h3 class="verdict-title">${t("peakTitle")}</h3>
+      <span class="card-sub">${t("peakSub")}</span>
+      <div class="verdict-dropoff">
+        <span class="dropoff-item">${t("peakEarly")} (<b class="ltr-num">${d.early_rr}R</b>): <b class="ltr-num" style="color:${d.early_net_r >= 0 ? "var(--pos)" : "var(--neg)"};">${d.early_net_r >= 0 ? "+" : ""}${d.early_net_r}R</b></span>
+        <span class="dropoff-item is-peak">${t("peakAt")} (<b class="ltr-num">${p.universal_peak_rr}R</b>): <b class="ltr-num" style="color:${netColor};">${p.peak_net_profit_r >= 0 ? "+" : ""}${p.peak_net_profit_r}R</b></span>
+        <span class="dropoff-item">${t("peakLate")} (<b class="ltr-num">${d.late_rr}R</b>): <b class="ltr-num" style="color:${d.late_net_r >= 0 ? "var(--pos)" : "var(--neg)"};">${d.late_net_r >= 0 ? "+" : ""}${d.late_net_r}R</b></span>
+      </div>
+    </div>
+    <div class="verdict-right">
+      <div class="verdict-stat">
+        <span class="verdict-stat-label">${t("peakLblRR")}</span>
+        <span class="verdict-stat-val ltr-num" style="color:var(--brand);">${p.universal_peak_rr}R</span>
+        <span class="verdict-stat-sub ltr-num">${p.total_trades} ${t("lblTrades")}</span>
+      </div>
+      <div class="verdict-stat">
+        <span class="verdict-stat-label">${t("peakLblNet")}</span>
+        <span class="verdict-stat-val ltr-num" style="color:${netColor};">${p.peak_net_profit_r >= 0 ? "+" : ""}${p.peak_net_profit_r}R</span>
+        <span class="verdict-stat-sub ltr-num">${t("thExpectancy")}: ${p.peak_expectancy_r >= 0 ? "+" : ""}${p.peak_expectancy_r}R</span>
+      </div>
+      <div class="verdict-stat">
+        <span class="verdict-stat-label">${t("peakLblWR")}</span>
+        <span class="verdict-stat-val ltr-num">${p.peak_win_rate_pct}%</span>
+        <span class="verdict-stat-sub ltr-num">${t("thMaxDDR")}: -${p.peak_max_drawdown_r}R</span>
+      </div>
+    </div>
+  `;
+}
 
 function renderScorecardGrid(data) {
   const leaderboard = data.optimization_summary?.leaderboard || [];
@@ -1059,6 +1125,68 @@ function renderOverviewAndCharts(data) {
     { ...DARK_LAYOUT, title: t("chartEquityAll") },
     { responsive: true }
   );
+
+  // Profit Peak Curve (0.1 step, R:R 1.0 - 10.0)
+  const up = data.universal_peak;
+  if (up && up.universal_rr_curve) {
+    const c = up.universal_rr_curve;
+    const peakTraces = [
+      {
+        name: t("chartPeakPortfolio"),
+        x: c.rr,
+        y: c.net_profit_r,
+        mode: "lines",
+        line: { color: "#4f7df3", width: 2.8 },
+      },
+      ...activeKeys.flatMap((k) => {
+        const sp = up.per_strategy_peaks?.[k];
+        if (!sp) return [];
+        return [
+          {
+            name: stratDisplayName(k, sp.name),
+            x: sp.curve.rr,
+            y: sp.curve.net_profit_r,
+            mode: "lines",
+            line: { color: sp.color, width: 1.5, dash: "dot" },
+            opacity: 0.75,
+          },
+        ];
+      }),
+      {
+        name: `R* = ${up.universal_peak_rr}R`,
+        x: [up.universal_peak_rr],
+        y: [up.peak_net_profit_r],
+        mode: "markers+text",
+        marker: { color: "#34d399", size: 11, line: { color: "#111318", width: 2 } },
+        text: [`R* ${up.universal_peak_rr}R (${up.peak_net_profit_r >= 0 ? "+" : ""}${up.peak_net_profit_r}R)`],
+        textposition: "top center",
+        textfont: { color: "#34d399", family: "JetBrains Mono, monospace", size: 11 },
+      },
+    ];
+    Plotly.newPlot(
+      "profitPeakChart",
+      peakTraces,
+      {
+        ...DARK_LAYOUT,
+        title: t("chartPeakTitle"),
+        xaxis: { ...DARK_LAYOUT.xaxis, title: t("chartPeakX") },
+        yaxis: { ...DARK_LAYOUT.yaxis, title: t("chartPeakY") },
+        shapes: [
+          {
+            type: "line",
+            x0: up.universal_peak_rr,
+            x1: up.universal_peak_rr,
+            y0: 0,
+            y1: 1,
+            xref: "x",
+            yref: "paper",
+            line: { color: "#34d399", width: 1.5, dash: "dash" },
+          },
+        ],
+      },
+      { responsive: true }
+    );
+  }
 
   // R:R & MFE Curves Tab
   Plotly.newPlot(
