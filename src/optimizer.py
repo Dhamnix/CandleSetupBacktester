@@ -81,6 +81,7 @@ def _optimize_single_strategy_worker(
             "total_setups": f_stat["total_setups"],
             "trigger_fill_rate_pct": f_stat["trigger_fill_rate_pct"],
             "total_trades": 0,
+            "wins": 0,
             "win_rate_pct": 0.0,
             "avg_max_rr": 0.0,
             "median_max_rr": 0.0,
@@ -95,7 +96,7 @@ def _optimize_single_strategy_worker(
         }
     else:
         best = eligible.sort_values(
-            by=["expectancy_r", "net_r_total", "win_rate_pct"],
+            by=["net_r_total", "expectancy_r", "win_rate_pct"],
             ascending=[False, False, False],
         ).iloc[0]
         opt_dict = {
@@ -103,6 +104,7 @@ def _optimize_single_strategy_worker(
             "total_setups": int(best["total_setups"]),
             "trigger_fill_rate_pct": float(best["trigger_fill_rate_pct"]),
             "total_trades": int(best["total_trades"]),
+            "wins": int(best["wins"]),
             "win_rate_pct": float(best["win_rate_pct"]),
             "avg_max_rr": float(best["avg_max_rr"]),
             "median_max_rr": float(best["median_max_rr"]),
@@ -117,6 +119,84 @@ def _optimize_single_strategy_worker(
         }
 
     return cat, cat_rows, opt_dict
+
+
+def compute_final_optimization_summary(
+    optimal_by_setup: dict[str, dict],
+) -> dict:
+    """
+    Compute the post-backtest Average Optimal R:R for Maximum Profit
+    (both Trade-Weighted and Simple Mean across profitable strategies,
+    falling back to all active strategies if none are net-profitable),
+    plus Combined Max Net Profit (R) and Combined Win Rate (%).
+    """
+    active_cats = [
+        c for c in SETUP_CATEGORIES if optimal_by_setup.get(c, {}).get("total_trades", 0) > 0
+    ]
+    profitable_cats = [
+        c
+        for c in active_cats
+        if optimal_by_setup[c].get("net_r_total", 0.0) > 0.0
+        and optimal_by_setup[c].get("expectancy_r", 0.0) > 0.0
+    ]
+    rr_source_cats = profitable_cats if profitable_cats else active_cats
+
+    if rr_source_cats:
+        total_w = sum(optimal_by_setup[c]["total_trades"] for c in rr_source_cats)
+        weighted_avg_rr = round(
+            sum(
+                optimal_by_setup[c]["rr_target"] * optimal_by_setup[c]["total_trades"]
+                for c in rr_source_cats
+            )
+            / total_w,
+            2,
+        )
+        simple_mean_rr = round(
+            sum(optimal_by_setup[c]["rr_target"] for c in rr_source_cats)
+            / len(rr_source_cats),
+            2,
+        )
+    else:
+        weighted_avg_rr = 0.0
+        simple_mean_rr = 0.0
+
+    total_trades_all = sum(
+        optimal_by_setup.get(c, {}).get("total_trades", 0) for c in SETUP_CATEGORIES
+    )
+    total_wins_all = sum(
+        optimal_by_setup.get(c, {}).get("wins", 0) for c in SETUP_CATEGORIES
+    )
+    combined_net_r = round(
+        sum(optimal_by_setup.get(c, {}).get("net_r_total", 0.0) for c in SETUP_CATEGORIES),
+        2,
+    )
+    combined_win_rate_pct = (
+        round((total_wins_all / total_trades_all) * 100.0, 2)
+        if total_trades_all > 0
+        else 0.0
+    )
+
+    per_strategy = {
+        c: {
+            "label": SETUP_LABELS[c],
+            "best_rr": optimal_by_setup.get(c, {}).get("rr_target", 0.0),
+            "net_r": optimal_by_setup.get(c, {}).get("net_r_total", 0.0),
+            "expectancy_r": optimal_by_setup.get(c, {}).get("expectancy_r", 0.0),
+            "trades": optimal_by_setup.get(c, {}).get("total_trades", 0),
+            "profitable": c in profitable_cats,
+        }
+        for c in SETUP_CATEGORIES
+    }
+
+    return {
+        "weighted_avg_rr": weighted_avg_rr,
+        "simple_mean_rr": simple_mean_rr,
+        "profitable_strategies_count": len(profitable_cats),
+        "combined_net_r": combined_net_r,
+        "combined_win_rate_pct": combined_win_rate_pct,
+        "total_active_trades": total_trades_all,
+        "per_strategy_best_rr": per_strategy,
+    }
 
 
 def optimize_rr(

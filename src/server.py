@@ -33,7 +33,7 @@ from src.data_fetcher import (
     parse_ohlcv_csv,
 )
 from src.ml_pipeline import MLPipelineResult, run_per_strategy_walk_forward_ml
-from src.optimizer import optimize_rr
+from src.optimizer import compute_final_optimization_summary, optimize_rr
 from src.strategy import (
     SETUP_CATEGORIES,
     SETUP_LABELS,
@@ -168,6 +168,7 @@ async def run_backtest_endpoint(
         min_trades=15,
         parallel=True,
     )
+    optimization_summary = compute_final_optimization_summary(optimal_by_setup)
     opt_rr_map = {cat: optimal_by_setup[cat]["rr_target"] for cat in SETUP_CATEGORIES}
     evaluated = evaluate_fixed_rr_on_trades(
         active_trades, target_rr=opt_rr_map, fee_rate=bt_cfg.fee_rate
@@ -347,6 +348,7 @@ async def run_backtest_endpoint(
     return JSONResponse(
         {
             "strategies": strategies_payload,
+            "optimization_summary": optimization_summary,
             "mfe_bin_labels": MFE_BIN_LABELS,
             "trade_log": trade_log,
             "warnings": warnings,

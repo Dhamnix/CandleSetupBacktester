@@ -262,6 +262,7 @@ document.getElementById("backtestForm").addEventListener("submit", async (e) => 
     document.getElementById("resultsContainer").classList.remove("hidden");
     document.getElementById("topExportBtn").disabled = false;
 
+    renderVerdictBanner(data);
     renderScorecardGrid(data);
     renderFilteredViews(data);
   } catch (err) {
@@ -274,6 +275,48 @@ document.getElementById("backtestForm").addEventListener("submit", async (e) => 
     runBtn.disabled = false;
   }
 });
+
+function renderVerdictBanner(data) {
+  const s = data.optimization_summary;
+  if (!s) return;
+  const el = document.getElementById("verdictBanner");
+  const netColor = s.combined_net_r >= 0 ? "#10b981" : "#ef4444";
+  const shortNames = {
+    long_green: "Green Long",
+    long_yellow: "Yellow Long",
+    short_red: "Red Short",
+    short_yellow: "Yellow Short",
+  };
+  const pillsHtml = STRATEGY_KEYS.map((k) => {
+    const item = s.per_strategy_best_rr[k];
+    return `<span class="verdict-pill b-${k}">${shortNames[k]}: <b>${item.best_rr}R</b></span>`;
+  }).join("");
+
+  el.innerHTML = `
+    <div class="verdict-left">
+      <span class="verdict-kicker">POST-BACKTEST OPTIMIZATION SUMMARY</span>
+      <h3 class="verdict-title">Final Optimization Verdict — Optimal R:R for Maximum Profit</h3>
+      <div class="verdict-pills">${pillsHtml}</div>
+    </div>
+    <div class="verdict-right">
+      <div class="verdict-stat">
+        <span class="verdict-stat-label">Recommended Avg R:R</span>
+        <span class="verdict-stat-val" style="color:#60a5fa;">${s.weighted_avg_rr}R</span>
+        <span class="verdict-stat-sub">Weighted • Simple Mean: ${s.simple_mean_rr}R</span>
+      </div>
+      <div class="verdict-stat">
+        <span class="verdict-stat-label">Combined Max Net Profit</span>
+        <span class="verdict-stat-val" style="color:${netColor};">${s.combined_net_r >= 0 ? "+" : ""}${s.combined_net_r}R</span>
+        <span class="verdict-stat-sub">${s.profitable_strategies_count}/4 Profitable Strategies</span>
+      </div>
+      <div class="verdict-stat">
+        <span class="verdict-stat-label">Overall Win Rate</span>
+        <span class="verdict-stat-val">${s.combined_win_rate_pct}%</span>
+        <span class="verdict-stat-sub">${s.total_active_trades} Total Active Trades</span>
+      </div>
+    </div>
+  `;
+}
 
 function renderScorecardGrid(data) {
   const grid = document.getElementById("scorecardGrid");

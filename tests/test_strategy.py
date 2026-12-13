@@ -211,6 +211,16 @@ class TestPendingBacktesterOptimizerML(unittest.TestCase):
         self.assertEqual(res_run.status_code, 200)
         payload = res_run.json()
         self.assertIn("strategies", payload)
+        self.assertIn("optimization_summary", payload)
+        opt_sum = payload["optimization_summary"]
+        self.assertIn("weighted_avg_rr", opt_sum)
+        self.assertIn("simple_mean_rr", opt_sum)
+        self.assertIn("combined_net_r", opt_sum)
+        self.assertIn("combined_win_rate_pct", opt_sum)
+        self.assertEqual(
+            set(opt_sum["per_strategy_best_rr"].keys()),
+            {"long_green", "long_yellow", "short_red", "short_yellow"},
+        )
         self.assertIn("execution_stats", payload)
         self.assertIn("mfe_bin_labels", payload)
         self.assertEqual(
