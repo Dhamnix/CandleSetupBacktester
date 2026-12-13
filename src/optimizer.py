@@ -19,6 +19,8 @@ from src.backtester import (
     backtest_strategy_chart,
     compute_metrics,
     evaluate_fixed_rr_on_trades,
+    evaluate_multistage_exit_on_trades,
+    simulate_single_trade_multistage,
 )
 from strategies.base_strategy import BaseStrategy
 
@@ -34,12 +36,34 @@ AUTO_TUNE_SPACE = {
     "max_trigger_wait_bars": [5, 10, 20, 35, 50],
 }
 
+EXIT_TUNE_SPACE = {
+    "be_trigger_rr": [0.0, 1.5, 2.0, 2.5, 3.0],
+    "tp1_rr": [2.5, 3.5, 5.0, 6.5],
+    "tp1_close_pct": [0.0, 0.30, 0.40, 0.50, 0.60],
+    "tp2_rr": [6.0, 8.0, 10.0, 12.0],
+}
+
+
+def format_exit_plan_label(
+    be_trigger_rr: float,
+    tp1_rr: float,
+    tp1_close_pct: float,
+    tp2_rr: float,
+) -> str:
+    """Format human-readable multi-stage exit summary."""
+    be_part = f"BE @ {be_trigger_rr:.1f}R" if be_trigger_rr > 0.0 else "No BE"
+    if tp1_close_pct > 0.0:
+        p1 = int(round(tp1_close_pct * 100))
+        p2 = max(0, 100 - p1)
+        return f"{be_part} • Close {p1}% @ {tp1_rr:.1f}R • Close {p2}% @ {tp2_rr:.1f}R"
+    return f"{be_part} • Close 100% @ {tp2_rr:.1f}R"
+
 
 def compute_fill_rates(
     setups_df: pd.DataFrame,
     strategy_ids: list[str],
 ) -> dict[str, dict[str, float | int]]:
-    """Compute total setups, active fills, canceled (SL breached), expired, and fill rate %."""
+    """Compute setup funnel counts (ADX/Session filtered, SL breached, expired, active) & fill rate %."""
     stats: dict[str, dict[str, float | int]] = {}
     for sid in strategy_ids:
         sub = (
@@ -47,15 +71,21 @@ def compute_fill_rates(
             if not setups_df.empty
             else pd.DataFrame()
         )
-        total = len(sub)
-        active = int((sub["status"] == "active").sum()) if total > 0 else 0
+        raw_total = len(sub)
+        filtered_adx = int((sub["status"] == "FILTERED_ADX").sum()) if raw_total > 0 else 0
+        filtered_session = int((sub["status"] == "FILTERED_SESSION").sum()) if raw_total > 0 else 0
+        passed_total = max(0, raw_total - filtered_adx - filtered_session)
+        active = int((sub["status"] == "active").sum()) if raw_total > 0 else 0
         canceled = (
-            int((sub["status"] == "CANCELED_SL_BREACHED").sum()) if total > 0 else 0
+            int((sub["status"] == "CANCELED_SL_BREACHED").sum()) if raw_total > 0 else 0
         )
-        expired = int((sub["status"] == "expired").sum()) if total > 0 else 0
-        fill_rate = round((active / total) * 100.0, 2) if total > 0 else 0.0
+        expired = int((sub["status"] == "expired").sum()) if raw_total > 0 else 0
+        fill_rate = round((active / passed_total) * 100.0, 2) if passed_total > 0 else 0.0
         stats[sid] = {
-            "total_setups": total,
+            "total_setups": passed_total,
+            "raw_setups_pre_filter": raw_total,
+            "filtered_adx": filtered_adx,
+            "filtered_session": filtered_session,
             "active_fills": active,
             "canceled_sl_breached": canceled,
             "expired": expired,
@@ -503,6 +533,119 @@ def _auto_tune_combo_worker(
     return combo, out_by_sid, trades_by_sid
 
 
+def _optimize_multistage_exit_worker(
+    task: tuple[str, pd.DataFrame, float],
+) -> tuple[str, dict[str, Any]]:
+    """Top-level picklable worker optimizing (be_trigger_rr, tp1_rr, tp1_close_pct, tp2_rr) for one strategy."""
+    sid, sub_df, fee_rate = task
+    default_exit = {
+        "be_trigger_rr": 2.0,
+        "tp1_rr": 5.0,
+        "tp1_close_pct": 0.40,
+        "tp2_rr": 10.0,
+        "exit_plan_label": format_exit_plan_label(2.0, 5.0, 0.40, 10.0),
+        "net_r_total": 0.0,
+        "max_drawdown_r": 0.0,
+        "win_rate_pct": 0.0,
+        "expectancy_r": 0.0,
+    }
+    if sub_df.empty:
+        return sid, default_exit
+
+    # Pre-extract arrays/tuples for fast inner loop
+    sub_sorted = sub_df.sort_values("entry_time").reset_index(drop=True)
+    rows_data = [
+        (
+            float(r["entry_price"]),
+            float(r["sl_price"]),
+            float(r["one_r"]),
+            int(r["direction"]),
+            bool(r.get("stopped_on_trigger_bar", False)),
+            r.get("path_fav_r", ()),
+            r.get("path_adv_r", ()),
+        )
+        for _, r in sub_sorted.iterrows()
+    ]
+
+    best_score = (-1e9, -1e9, -1e9)
+    best_cfg = default_exit
+
+    for be_r in EXIT_TUNE_SPACE["be_trigger_rr"]:
+        for pct1 in EXIT_TUNE_SPACE["tp1_close_pct"]:
+            tp1_choices = [EXIT_TUNE_SPACE["tp1_rr"][0]] if pct1 == 0.0 else EXIT_TUNE_SPACE["tp1_rr"]
+            for t1_r in tp1_choices:
+                for t2_r in EXIT_TUNE_SPACE["tp2_rr"]:
+                    if pct1 > 0.0 and t2_r <= t1_r:
+                        continue
+                    net_rs = []
+                    wins = 0
+                    for ep, slp, one_r, sig, stopped, favs, advs in rows_data:
+                        nr, _, _ = simulate_single_trade_multistage(
+                            entry_price=ep,
+                            sl_price=slp,
+                            one_r=one_r,
+                            direction=sig,
+                            stopped_on_trigger_bar=stopped,
+                            path_fav_r=favs,
+                            path_adv_r=advs,
+                            be_trigger_rr=be_r,
+                            tp1_rr=t1_r,
+                            tp1_close_pct=pct1,
+                            tp2_rr=t2_r,
+                            fee_rate=fee_rate,
+                        )
+                        net_rs.append(nr)
+                        if nr > 0.0:
+                            wins += 1
+
+                    arr = np.asarray(net_rs, dtype=np.float64)
+                    net_total = float(arr.sum())
+                    cum = np.concatenate(([0.0], np.cumsum(arr)))
+                    peak = np.maximum.accumulate(cum)
+                    max_dd = float(np.max(peak - cum))
+                    exp_r = float(arr.mean())
+                    wr_pct = round((wins / len(arr)) * 100.0, 2)
+                    score = (net_total, -max_dd, exp_r)
+                    if score > best_score:
+                        best_score = score
+                        best_cfg = {
+                            "be_trigger_rr": be_r,
+                            "tp1_rr": t1_r if pct1 > 0.0 else 0.0,
+                            "tp1_close_pct": pct1,
+                            "tp2_rr": t2_r,
+                            "exit_plan_label": format_exit_plan_label(be_r, t1_r, pct1, t2_r),
+                            "net_r_total": round(net_total, 2),
+                            "max_drawdown_r": round(max_dd, 2),
+                            "win_rate_pct": wr_pct,
+                            "expectancy_r": round(exp_r, 4),
+                        }
+    return sid, best_cfg
+
+
+def optimize_multistage_exits(
+    raw_trades: pd.DataFrame,
+    strategy_ids: list[str],
+    bt_cfg: BacktestConfig,
+    parallel: bool = True,
+) -> dict[str, dict[str, Any]]:
+    """Parallel optimization of multi-stage BE + TP1 + TP2 exit plans per strategy."""
+    tasks = [
+        (
+            sid,
+            raw_trades[raw_trades["strategy_id"] == sid].copy() if not raw_trades.empty else pd.DataFrame(),
+            bt_cfg.fee_rate,
+        )
+        for sid in strategy_ids
+    ]
+    if parallel and len(tasks) > 1 and (len(raw_trades) >= 40):
+        workers = min(len(tasks), os.cpu_count() or 1)
+        with ProcessPoolExecutor(max_workers=workers) as executor:
+            results = list(executor.map(_optimize_multistage_exit_worker, tasks))
+    else:
+        results = [_optimize_multistage_exit_worker(t) for t in tasks]
+    return dict(results)
+
+
 def auto_tune_strategies(
     raw_charts: dict[tuple[str, str], pd.DataFrame],
     strategies: dict[str, BaseStrategy],
@@ -578,6 +721,11 @@ def auto_tune_strategies(
                     "avg_max_rr": m["avg_max_rr"],
                     "net_profit_r": m["net_r_total"],
                     "expectancy_r": m["expectancy_r"],
+                    "be_trigger_rr": 2.0,
+                    "tp1_rr": 5.0,
+                    "tp1_close_pct": 0.40,
+                    "tp2_rr": 10.0,
+                    "exit_plan_label": format_exit_plan_label(2.0, 5.0, 0.40, 10.0),
                 }
             )
 
@@ -610,6 +758,60 @@ def auto_tune_strategies(
             if k in base:
                 base[k] = v
         full_best_params[sid] = base
+
+    # Run exhaustive parallel multi-stage exit optimization on each strategy's winning entry params
+    best_entry_trades_frames = []
+    for sid, strat in strategies.items():
+        s_inst = strat
+        p = full_best_params[sid]
+        c_cols = s_inst.get_custom_feature_names()
+        for (sym, tf), raw_df in raw_charts.items():
+            enr = s_inst.generate_signals(raw_df, params=p)
+            t_df, _ = backtest_strategy_chart(
+                enriched_df=enr,
+                strategy_id=sid,
+                symbol=sym,
+                timeframe=tf,
+                config=bt_cfg,
+                custom_feature_cols=c_cols,
+            )
+            if not t_df.empty:
+                best_entry_trades_frames.append(t_df)
+
+    best_entry_trades = (
+        pd.concat(best_entry_trades_frames, ignore_index=True)
+        if best_entry_trades_frames
+        else pd.DataFrame()
+    )
+    best_exits = optimize_multistage_exits(
+        best_entry_trades, list(strategies.keys()), bt_cfg, parallel=True
+    )
+    for sid, ex_cfg in best_exits.items():
+        full_best_params[sid].update(
+            {
+                "be_trigger_rr": ex_cfg["be_trigger_rr"],
+                "tp1_rr": ex_cfg["tp1_rr"],
+                "tp1_close_pct": ex_cfg["tp1_close_pct"],
+                "tp2_rr": ex_cfg["tp2_rr"],
+                "exit_plan_label": ex_cfg["exit_plan_label"],
+                "exit_net_r": ex_cfg["net_r_total"],
+                "exit_max_dd_r": ex_cfg["max_drawdown_r"],
+            }
+        )
+        # Update matching top tune_history rows for this strategy with discovered exit plan
+        for row in tune_history:
+            if row["strategy_id"] == sid and (
+                row["main_wick_mult"] == best_params[sid]["main_wick_mult"]
+                and row["opp_wick_max"] == best_params[sid]["opp_wick_max"]
+                and row["slope_bars"] == best_params[sid]["slope_bars"]
+                and row["min_slope_atr"] == best_params[sid]["min_slope_atr"]
+                and row["max_trigger_wait_bars"] == best_params[sid]["max_trigger_wait_bars"]
+            ):
+                row["be_trigger_rr"] = ex_cfg["be_trigger_rr"]
+                row["tp1_rr"] = ex_cfg["tp1_rr"]
+                row["tp1_close_pct"] = ex_cfg["tp1_close_pct"]
+                row["tp2_rr"] = ex_cfg["tp2_rr"]
+                row["exit_plan_label"] = ex_cfg["exit_plan_label"]
 
     return full_best_params, best_metrics, tune_history, combo_trades_map
 

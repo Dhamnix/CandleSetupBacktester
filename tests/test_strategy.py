@@ -118,34 +118,48 @@ class TestIndicatorsAndRegistry(unittest.TestCase):
                 "volume": [100.0] * 10,
             }
         )
-        res_g = SetupLongGreenStrategy().generate_signals(df, params={"min_slope_atr": 0.0})
-        res_y = SetupLongYellowStrategy().generate_signals(df, params={"min_slope_atr": 0.0})
+        res_g = SetupLongGreenStrategy().generate_signals(
+            df, params={"min_slope_atr": 0.0, "min_adx": 0.0, "block_dead_session": False}
+        )
+        res_y = SetupLongYellowStrategy().generate_signals(
+            df, params={"min_slope_atr": 0.0, "min_adx": 0.0, "block_dead_session": False}
+        )
         self.assertEqual(int(res_g.loc[8, "signal"]), 1)
         self.assertEqual(int(res_y.loc[9, "signal"]), 1)
 
-        # Verify scale-invariant min_slope_atr filter on >= 14 bars (valid ATR)
-        closes20 = [10.0 + 0.2 * i for i in range(20)]
-        opens20 = [c - 0.1 for c in closes20]
-        highs20 = [c + 0.1 for c in closes20]
-        lows20 = [o - 0.1 for o in opens20]
-        opens20[18] = 13.4
-        closes20[18] = 13.6
-        highs20[18] = 13.65
-        lows20[18] = 12.2
-        df20 = pd.DataFrame(
+        # Verify scale-invariant min_slope_atr, entry_buffer_atr, ADX & dead session filters (>= 28 bars for ADX14)
+        closes35 = [10.0 + 0.2 * i for i in range(35)]
+        opens35 = [c - 0.1 for c in closes35]
+        highs35 = [c + 0.1 for c in closes35]
+        lows35 = [o - 0.1 for o in opens35]
+        opens35[32] = 16.2
+        closes35[32] = 16.4
+        highs35[32] = 16.45
+        lows35[32] = 15.0
+        df35 = pd.DataFrame(
             {
-                "timestamp": pd.date_range("2025-01-01", periods=20, freq="1h", tz="UTC"),
-                "open": opens20,
-                "high": highs20,
-                "low": lows20,
-                "close": closes20,
-                "volume": [100.0] * 20,
+                "timestamp": pd.date_range("2025-01-01 00:00", periods=35, freq="1h", tz="UTC"),
+                "open": opens35,
+                "high": highs35,
+                "low": lows35,
+                "close": closes35,
+                "volume": [100.0] * 35,
             }
         )
-        res_default = SetupLongGreenStrategy().generate_signals(df20)
-        res_strict = SetupLongGreenStrategy().generate_signals(df20, params={"min_slope_atr": 5.0})
-        self.assertEqual(int(res_default.loc[18, "signal"]), 1)
-        self.assertEqual(int(res_strict.loc[18, "signal"]), 0)
+        # Bar 32 is 2025-01-02 08:00 UTC (outside 00-06 dead session), ADX14 >= 18 -> passes default filters
+        res_default = SetupLongGreenStrategy().generate_signals(df35)
+        res_strict = SetupLongGreenStrategy().generate_signals(df35, params={"min_slope_atr": 5.0})
+        self.assertEqual(int(res_default.loc[32, "signal"]), 1)
+        self.assertGreater(float(res_default.loc[32, "entry_price"]), highs35[32])
+        self.assertAlmostEqual(float(res_default.loc[32, "sl_price"]), lows35[32], places=6)
+        self.assertEqual(int(res_strict.loc[32, "signal"]), 0)
+
+        # Shift timestamps so bar 32 lands at 02:00 UTC (inside 00:00-06:00 dead session) -> blocked
+        df35_night = df35.copy()
+        df35_night["timestamp"] = pd.date_range("2025-01-01 18:00", periods=35, freq="1h", tz="UTC")
+        res_night = SetupLongGreenStrategy().generate_signals(df35_night)
+        self.assertEqual(int(res_night.loc[32, "signal"]), 0)
+        self.assertEqual(int(res_night.loc[32, "filtered_by_session"]), 1)
 
 
 class TestAgnosticEngineAndServer(unittest.TestCase):
@@ -179,7 +193,7 @@ class TestAgnosticEngineAndServer(unittest.TestCase):
 
         strat = SetupLongGreenStrategy()
         enriched = strat.generate_signals(
-            df, params={"tick_buffer_atr": 0.0, "sl_buffer_atr": 0.0}
+            df, params={"tick_buffer_atr": 0.0, "sl_buffer_atr": 0.0, "min_adx": 0.0}
         )
         trades, _ = backtest_strategy_chart(
             enriched, strat.strategy_id, "TEST/USDT", "1h", BacktestConfig()
@@ -220,7 +234,7 @@ class TestAgnosticEngineAndServer(unittest.TestCase):
 
         strat = SetupLongGreenStrategy()
         enriched = strat.generate_signals(
-            df, params={"tick_buffer_atr": 0.0, "sl_buffer_atr": 0.0, "max_trigger_wait_bars": 5}
+            df, params={"tick_buffer_atr": 0.0, "sl_buffer_atr": 0.0, "min_adx": 0.0, "max_trigger_wait_bars": 5}
         )
         trades, setups = backtest_strategy_chart(
             enriched, strat.strategy_id, "TEST/USDT", "1h", BacktestConfig()
@@ -400,6 +414,63 @@ class TestAgnosticEngineAndServer(unittest.TestCase):
         self.assertIn("[1] RUN FINGERPRINT & CONFIGURATION", log_txt)
         self.assertIn("[2] PER-STRATEGY FUNNEL & EXECUTION AUDIT", log_txt)
         self.assertIn("[3] FAILURE & ANOMALY DIAGNOSTICS", log_txt)
+
+    def test_multistage_exit_simulation(self) -> None:
+        from src.backtester import simulate_single_trade_multistage
+
+        # 1) Full TP2 runner: BE @ 2R, 40% @ 5R, 60% @ 10R -> +8.0R gross
+        nr_full, stage_full, _ = simulate_single_trade_multistage(
+            entry_price=100.0,
+            sl_price=99.0,
+            one_r=1.0,
+            direction=1,
+            stopped_on_trigger_bar=False,
+            path_fav_r=(1.0, 2.5, 5.2, 10.5),
+            path_adv_r=(-0.2, 0.5, 2.0, 4.0),
+            be_trigger_rr=2.0,
+            tp1_rr=5.0,
+            tp1_close_pct=0.40,
+            tp2_rr=10.0,
+            fee_rate=0.0,
+        )
+        self.assertEqual(stage_full, "TP2")
+        self.assertAlmostEqual(nr_full, 8.0, places=6)
+
+        # 2) BE protection: reaches +2.5R then reverses to SL -> 0.0R net (even with fees)
+        nr_be, stage_be, _ = simulate_single_trade_multistage(
+            entry_price=100.0,
+            sl_price=99.0,
+            one_r=1.0,
+            direction=1,
+            stopped_on_trigger_bar=False,
+            path_fav_r=(1.0, 2.5, 0.5),
+            path_adv_r=(-0.2, 0.5, -1.0),
+            be_trigger_rr=2.0,
+            tp1_rr=5.0,
+            tp1_close_pct=0.40,
+            tp2_rr=10.0,
+            fee_rate=0.0003,
+        )
+        self.assertEqual(stage_be, "BE")
+        self.assertAlmostEqual(nr_be, 0.0, places=4)
+
+        # 3) TP1 + BE: reaches +5.5R (closes 40% @ 5R = +2.0R) then reverses -> +2.0R gross
+        nr_p1, stage_p1, _ = simulate_single_trade_multistage(
+            entry_price=100.0,
+            sl_price=99.0,
+            one_r=1.0,
+            direction=1,
+            stopped_on_trigger_bar=False,
+            path_fav_r=(1.0, 5.5, 1.0),
+            path_adv_r=(-0.2, 0.5, -1.0),
+            be_trigger_rr=2.0,
+            tp1_rr=5.0,
+            tp1_close_pct=0.40,
+            tp2_rr=10.0,
+            fee_rate=0.0,
+        )
+        self.assertEqual(stage_p1, "TP1+BE")
+        self.assertAlmostEqual(nr_p1, 2.0, places=6)
 
 
 if __name__ == "__main__":

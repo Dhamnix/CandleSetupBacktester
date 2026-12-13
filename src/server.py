@@ -39,6 +39,7 @@ from src.backtester import (
     BacktestConfig,
     compute_metrics,
     evaluate_fixed_rr_on_trades,
+    evaluate_multistage_exit_on_trades,
     run_parallel_backtest,
     simulate_equity_curve,
 )
@@ -58,6 +59,7 @@ from src.optimizer import (
     auto_tune_strategies,
     compute_final_optimization_summary,
     compute_universal_rr_peak,
+    format_exit_plan_label,
     optimize_granular_matrix,
     optimize_strategies,
 )
@@ -122,6 +124,13 @@ def _execute_pipeline_core(
     opp_wick_max: float,
     slope_bars: int,
     min_slope_atr: float,
+    entry_buffer_atr: float,
+    min_adx: float,
+    block_dead_session: bool,
+    be_trigger_rr: float,
+    tp1_rr: float,
+    tp1_close_pct: float,
+    tp2_rr: float,
     max_trigger_wait_bars: int,
     fee_pct: float,
     ml_threshold: float,
@@ -158,6 +167,8 @@ def _execute_pipeline_core(
     days = max(7, min(365, int(days)))
     ml_threshold = round(max(0.50, min(0.80, float(ml_threshold))), 2)
     fee_rate = max(0.0, float(fee_pct)) / 100.0
+    norm_tp1_pct = float(tp1_close_pct) / 100.0 if float(tp1_close_pct) > 1.0 else float(tp1_close_pct)
+    norm_tp1_pct = max(0.0, min(1.0, norm_tp1_pct))
 
     # Deterministic SHA-256 Run Hash & Cache Check
     strategy_code_hashes = compute_strategy_code_hashes(BASE_DIR / "strategies")
@@ -170,6 +181,13 @@ def _execute_pipeline_core(
         "opp_wick_max": float(opp_wick_max),
         "slope_bars": int(slope_bars),
         "min_slope_atr": max(0.0, float(min_slope_atr)),
+        "entry_buffer_atr": max(0.0, float(entry_buffer_atr)),
+        "min_adx": max(0.0, float(min_adx)),
+        "block_dead_session": bool(block_dead_session),
+        "be_trigger_rr": max(0.0, float(be_trigger_rr)),
+        "tp1_rr": max(1.0, float(tp1_rr)),
+        "tp1_close_pct": norm_tp1_pct,
+        "tp2_rr": max(1.0, float(tp2_rr)),
         "max_trigger_wait_bars": int(max_trigger_wait_bars),
         "fee_pct": float(fee_pct),
         "ml_threshold": ml_threshold,
@@ -251,6 +269,9 @@ def _execute_pipeline_core(
         "opp_wick_max": float(opp_wick_max),
         "slope_bars": int(slope_bars),
         "min_slope_atr": max(0.0, float(min_slope_atr)),
+        "entry_buffer_atr": max(0.0, float(entry_buffer_atr)),
+        "min_adx": max(0.0, float(min_adx)),
+        "block_dead_session": bool(block_dead_session),
         "max_trigger_wait_bars": int(max_trigger_wait_bars),
     }
     params_by_strategy: dict[str, dict[str, Any]] = {}
@@ -364,6 +385,31 @@ def _execute_pipeline_core(
     evaluated = evaluate_fixed_rr_on_trades(
         active_trades, target_rr=opt_rr_map, fee_rate=bt_cfg.fee_rate
     )
+
+    # Multi-stage exit evaluation (BE + TP1 + TP2) per strategy
+    be_map: dict[str, float] = {}
+    tp1_map: dict[str, float] = {}
+    pct1_map: dict[str, float] = {}
+    tp2_map: dict[str, float] = {}
+    for sid in selected_sids:
+        bp = (best_params_by_strategy or {}).get(sid, {})
+        be_map[sid] = float(bp.get("be_trigger_rr", max(0.0, float(be_trigger_rr))))
+        tp1_map[sid] = float(bp.get("tp1_rr", max(1.0, float(tp1_rr))))
+        pct1_map[sid] = float(bp.get("tp1_close_pct", norm_tp1_pct))
+        tp2_map[sid] = float(bp.get("tp2_rr", max(1.0, float(tp2_rr))))
+
+    evaluated_ms = evaluate_multistage_exit_on_trades(
+        active_trades,
+        be_trigger_rr=be_map,
+        tp1_rr=tp1_map,
+        tp1_close_pct=pct1_map,
+        tp2_rr=tp2_map,
+        fee_rate=bt_cfg.fee_rate,
+    )
+    if not evaluated_ms.empty:
+        for col in ("be_trigger_price", "tp1_price", "tp2_price", "exit_stage"):
+            if col in evaluated_ms.columns:
+                evaluated[col] = evaluated_ms[col].values
 
     # 5. Multiprocessing Independent ML Pipelines
     _set_job_progress(
@@ -499,9 +545,30 @@ def _execute_pipeline_core(
                 },
             }
 
+        ms_sub = (
+            evaluated_ms[evaluated_ms["strategy_id"] == sid]
+            if not evaluated_ms.empty
+            else pd.DataFrame()
+        )
+        ms_metrics = compute_metrics(ms_sub, bt_cfg.initial_capital, bt_cfg.risk_per_trade)
+        exit_plan_payload = {
+            "be_trigger_rr": be_map[sid],
+            "tp1_rr": tp1_map[sid],
+            "tp1_close_pct": pct1_map[sid],
+            "tp2_rr": tp2_map[sid],
+            "exit_plan_label": format_exit_plan_label(
+                be_map[sid], tp1_map[sid], pct1_map[sid], tp2_map[sid]
+            ),
+            "net_r_total": ms_metrics["net_r_total"],
+            "max_drawdown_r": ms_metrics["max_drawdown_r"],
+            "win_rate_pct": ms_metrics["win_rate_pct"],
+            "expectancy_r": ms_metrics["expectancy_r"],
+        }
+
         strategies_payload[sid] = {
             **meta,
             "best_params": (best_params_by_strategy or {}).get(sid),
+            "exit_plan": exit_plan_payload,
             "metrics": {
                 **strat_opt,
                 "ml_boost_pct": ml_boost_pct,
@@ -551,6 +618,16 @@ def _execute_pipeline_core(
                 "entry_price": round(ep, 6),
                 "sl_price": round(float(r["sl_price"]), 6),
                 "tp_price": round(float(r["tp_price"]), 6),
+                "be_trigger_price": round(float(r["be_trigger_price"]), 6)
+                if "be_trigger_price" in r and pd.notna(r["be_trigger_price"])
+                else None,
+                "tp1_price": round(float(r["tp1_price"]), 6)
+                if "tp1_price" in r and pd.notna(r["tp1_price"])
+                else None,
+                "tp2_price": round(float(r["tp2_price"]), 6)
+                if "tp2_price" in r and pd.notna(r["tp2_price"])
+                else None,
+                "exit_stage": str(r["exit_stage"]) if "exit_stage" in r else None,
                 "max_rr_price": round(float(r["max_rr_price"]), 6),
                 "risk_pct": round((one_r / ep) * 100.0, 2) if ep > 0 else 0.0,
                 "ml_prob": round(float(r["ml_prob"]), 3)
@@ -651,6 +728,13 @@ async def get_config() -> JSONResponse:
                 "opp_wick_max": 2.0,
                 "slope_bars": 1,
                 "min_slope_atr": 0.05,
+                "entry_buffer_atr": 0.05,
+                "min_adx": 18.0,
+                "block_dead_session": True,
+                "be_trigger_rr": 2.0,
+                "tp1_rr": 5.0,
+                "tp1_close_pct": 0.40,
+                "tp2_rr": 10.0,
                 "max_trigger_wait_bars": 3,
                 "fee_pct": 0.03,
                 "ml_threshold": 0.55,
@@ -671,6 +755,13 @@ async def run_backtest_endpoint(
     opp_wick_max: Annotated[float, Form()] = 2.0,
     slope_bars: Annotated[int, Form()] = 1,
     min_slope_atr: Annotated[float, Form()] = 0.05,
+    entry_buffer_atr: Annotated[float, Form()] = 0.05,
+    min_adx: Annotated[float, Form()] = 18.0,
+    block_dead_session: Annotated[bool, Form()] = True,
+    be_trigger_rr: Annotated[float, Form()] = 2.0,
+    tp1_rr: Annotated[float, Form()] = 5.0,
+    tp1_close_pct: Annotated[float, Form()] = 0.40,
+    tp2_rr: Annotated[float, Form()] = 10.0,
     max_trigger_wait_bars: Annotated[int, Form()] = 3,
     fee_pct: Annotated[float, Form()] = 0.03,
     ml_threshold: Annotated[float, Form()] = 0.55,
@@ -690,6 +781,13 @@ async def run_backtest_endpoint(
             opp_wick_max=opp_wick_max,
             slope_bars=slope_bars,
             min_slope_atr=min_slope_atr,
+            entry_buffer_atr=entry_buffer_atr,
+            min_adx=min_adx,
+            block_dead_session=block_dead_session,
+            be_trigger_rr=be_trigger_rr,
+            tp1_rr=tp1_rr,
+            tp1_close_pct=tp1_close_pct,
+            tp2_rr=tp2_rr,
             max_trigger_wait_bars=max_trigger_wait_bars,
             fee_pct=fee_pct,
             ml_threshold=ml_threshold,
@@ -715,6 +813,13 @@ async def start_backtest_endpoint(
     opp_wick_max: Annotated[float, Form()] = 2.0,
     slope_bars: Annotated[int, Form()] = 1,
     min_slope_atr: Annotated[float, Form()] = 0.05,
+    entry_buffer_atr: Annotated[float, Form()] = 0.05,
+    min_adx: Annotated[float, Form()] = 18.0,
+    block_dead_session: Annotated[bool, Form()] = True,
+    be_trigger_rr: Annotated[float, Form()] = 2.0,
+    tp1_rr: Annotated[float, Form()] = 5.0,
+    tp1_close_pct: Annotated[float, Form()] = 0.40,
+    tp2_rr: Annotated[float, Form()] = 10.0,
     max_trigger_wait_bars: Annotated[int, Form()] = 3,
     fee_pct: Annotated[float, Form()] = 0.03,
     ml_threshold: Annotated[float, Form()] = 0.55,
@@ -747,6 +852,13 @@ async def start_backtest_endpoint(
                 opp_wick_max=opp_wick_max,
                 slope_bars=slope_bars,
                 min_slope_atr=min_slope_atr,
+                entry_buffer_atr=entry_buffer_atr,
+                min_adx=min_adx,
+                block_dead_session=block_dead_session,
+                be_trigger_rr=be_trigger_rr,
+                tp1_rr=tp1_rr,
+                tp1_close_pct=tp1_close_pct,
+                tp2_rr=tp2_rr,
                 max_trigger_wait_bars=max_trigger_wait_bars,
                 fee_pct=fee_pct,
                 ml_threshold=ml_threshold,

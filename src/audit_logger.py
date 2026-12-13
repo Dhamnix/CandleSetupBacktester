@@ -54,6 +54,13 @@ def compute_run_hash(
         "opp_wick_max": round(float(request_payload.get("opp_wick_max", 2.0)), 6),
         "slope_bars": int(request_payload.get("slope_bars", 1)),
         "min_slope_atr": round(float(request_payload.get("min_slope_atr", 0.05)), 6),
+        "entry_buffer_atr": round(float(request_payload.get("entry_buffer_atr", 0.05)), 6),
+        "min_adx": round(float(request_payload.get("min_adx", 18.0)), 6),
+        "block_dead_session": bool(request_payload.get("block_dead_session", True)),
+        "be_trigger_rr": round(float(request_payload.get("be_trigger_rr", 2.0)), 6),
+        "tp1_rr": round(float(request_payload.get("tp1_rr", 5.0)), 6),
+        "tp1_close_pct": round(float(request_payload.get("tp1_close_pct", 0.40)), 6),
+        "tp2_rr": round(float(request_payload.get("tp2_rr", 10.0)), 6),
         "max_trigger_wait_bars": int(request_payload.get("max_trigger_wait_bars", 3)),
         "fee_pct": round(float(request_payload.get("fee_pct", 0.03)), 6),
         "ml_threshold": round(float(request_payload.get("ml_threshold", 0.55)), 6),
@@ -170,10 +177,19 @@ def build_diagnostic_audit_log(
             f"opp_wick_max={config_payload.get('opp_wick_max')}, "
             f"slope_bars={config_payload.get('slope_bars')}, "
             f"min_slope_atr={config_payload.get('min_slope_atr')}, "
+            f"entry_buffer_atr={config_payload.get('entry_buffer_atr')}, "
+            f"min_adx={config_payload.get('min_adx')}, "
+            f"block_dead_session={config_payload.get('block_dead_session')}, "
             f"max_trigger_wait_bars={config_payload.get('max_trigger_wait_bars')}, "
             f"fee_pct={config_payload.get('fee_pct')}%, "
             f"ml_threshold={config_payload.get('ml_threshold')}, "
             f"ml_model={config_payload.get('ml_model_type')}"
+        ),
+        (
+            "  exit_plan       : "
+            f"BE={config_payload.get('be_trigger_rr')}R, "
+            f"TP1={config_payload.get('tp1_rr')}R ({int(round(float(config_payload.get('tp1_close_pct', 0.4))*100))}%), "
+            f"TP2={config_payload.get('tp2_rr')}R"
         ),
         "",
         "[2] PER-STRATEGY FUNNEL & EXECUTION AUDIT",
@@ -186,24 +202,39 @@ def build_diagnostic_audit_log(
             if not setups_df.empty and "strategy_id" in setups_df.columns
             else pd.DataFrame()
         )
-        raw_cnt = int(len(s_setups)) if not s_setups.empty else int(m.get("total_setups", 0))
         if not s_setups.empty and "status" in s_setups.columns:
+            filt_adx = int((s_setups["status"] == "FILTERED_ADX").sum())
+            filt_sess = int((s_setups["status"] == "FILTERED_SESSION").sum())
+            raw_cnt = int(len(s_setups))
+            passed_cnt = max(0, raw_cnt - filt_adx - filt_sess)
             canceled_sl = int((s_setups["status"] == "CANCELED_SL_BREACHED").sum())
             expired_cnt = int((s_setups["status"] == "expired").sum())
             active_cnt = int((s_setups["status"] == "active").sum())
         else:
+            filt_adx = int(m.get("filtered_adx", 0))
+            filt_sess = int(m.get("filtered_session", 0))
+            passed_cnt = int(m.get("total_setups", 0))
+            raw_cnt = passed_cnt + filt_adx + filt_sess
             canceled_sl = int(m.get("canceled_sl_breached", 0))
-            expired_cnt = max(0, raw_cnt - int(m.get("total_trades", 0)) - canceled_sl)
+            expired_cnt = max(0, passed_cnt - int(m.get("total_trades", 0)) - canceled_sl)
             active_cnt = int(m.get("total_trades", 0))
 
-        fill_rate = m.get("fill_rate_pct", round((active_cnt / raw_cnt) * 100.0, 2) if raw_cnt else 0.0)
+        fill_rate = m.get("fill_rate_pct", round((active_cnt / passed_cnt) * 100.0, 2) if passed_cnt else 0.0)
+        exit_plan = sp.get("exit_plan") or {}
+        exit_line = (
+            f"    ExitPlan: {exit_plan.get('exit_plan_label', 'Fixed Optimal R:R')} "
+            f"(MultiStage Net={exit_plan.get('net_r_total', '—')}R, MaxDD=-{exit_plan.get('max_drawdown_r', '—')}R)"
+            if exit_plan
+            else ""
+        )
         lines.extend(
             [
                 f"  - {sp.get('name', sid)} ({sid})",
                 (
-                    f"    Funnel  : Candles={total_candles_scanned:,} -> RawSetups={raw_cnt} "
-                    f"-> CanceledPreTriggerSL={canceled_sl} -> ExpiredWait={expired_cnt} "
-                    f"-> Triggered={active_cnt} (FillRate={fill_rate}%)"
+                    f"    Funnel  : Candles={total_candles_scanned:,} -> RawAnatomy={raw_cnt} "
+                    f"-> FilteredADX={filt_adx} -> FilteredSession={filt_sess} "
+                    f"-> PassedSetups={passed_cnt} -> CanceledPreTriggerSL={canceled_sl} "
+                    f"-> ExpiredWait={expired_cnt} -> Triggered={active_cnt} (FillRate={fill_rate}%)"
                 ),
                 (
                     f"    Perf    : OptRR={m.get('rr_target')}R | WinRate={m.get('win_rate_pct')}% | "
@@ -211,6 +242,7 @@ def build_diagnostic_audit_log(
                     f"PF={m.get('profit_factor')} | MaxDD=-{m.get('max_drawdown_r')}R | "
                     f"Expectancy={m.get('expectancy_r')}R | NetProfit={m.get('net_r_total')}R"
                 ),
+                *([exit_line] if exit_line else []),
             ]
         )
 

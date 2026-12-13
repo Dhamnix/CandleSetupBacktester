@@ -16,8 +16,19 @@ const TRANSLATIONS = {
     paramOppWick: "opp_wick_max",
     paramSlopeBars: "slope_bars",
     paramMinSlope: "min_slope_atr",
+    paramEntryBuffer: "entry_buffer_atr",
+    paramMinAdx: "min_adx",
+    paramBeTrig: "be_trigger_rr",
+    paramTp1Rr: "tp1_rr",
+    paramTp1Pct: "tp1_close_%",
+    paramTp2Rr: "tp2_rr",
+    blockSessionLabel: "Block Dead Session (00:00–06:00 UTC)",
     paramMaxWait: "max_trigger_wait_bars",
     thMinSlope: "min_slope",
+    thExitPlan: "Exit Plan",
+    chartBeLabel: "BE Trigger",
+    chartTp1Label: "TP1 (Partial)",
+    chartTp2Label: "TP2 (Final)",
     autoTuneActiveTitle: "Auto-Tune Grid Active",
     paramFee: "Taker Fee (%)",
     paramMlThresh: "ML Threshold (0.50–0.80)",
@@ -176,8 +187,19 @@ const TRANSLATIONS = {
     paramOppWick: "opp_wick_max",
     paramSlopeBars: "slope_bars",
     paramMinSlope: "حداقل قدرت شیب (ATR)",
+    paramEntryBuffer: "بافر ورود (ATR)",
+    paramMinAdx: "حداقل ADX",
+    paramBeTrig: "تریگر سربه‌سر (R)",
+    paramTp1Rr: "تارگت اول TP1 (R)",
+    paramTp1Pct: "درصد خروج TP1",
+    paramTp2Rr: "تارگت نهایی TP2 (R)",
+    blockSessionLabel: "مسدودسازی سشن کم‌حجم (00–06 UTC)",
     paramMaxWait: "max_trigger_wait_bars",
     thMinSlope: "حداقل شیب",
+    thExitPlan: "پلن خروج",
+    chartBeLabel: "نقطه سربه‌سر",
+    chartTp1Label: "تارگت ۱ (خروج جزئی)",
+    chartTp2Label: "تارگت ۲ (نهایی)",
     autoTuneActiveTitle: "جستجوی خودکار پارامترها فعال است",
     paramFee: "کارمزد تیکر (%)",
     paramMlThresh: "آستانه اطمینان ML",
@@ -401,6 +423,12 @@ function applyManualParams(params) {
   if (params.opp_wick_max !== undefined) document.getElementById("oppWickMax").value = params.opp_wick_max;
   if (params.slope_bars !== undefined) document.getElementById("slopeBars").value = params.slope_bars;
   if (params.min_slope_atr !== undefined) document.getElementById("minSlopeAtr").value = params.min_slope_atr;
+  if (params.entry_buffer_atr !== undefined) document.getElementById("entryBufferAtr").value = params.entry_buffer_atr;
+  if (params.min_adx !== undefined) document.getElementById("minAdx").value = params.min_adx;
+  if (params.be_trigger_rr !== undefined) document.getElementById("beTriggerRr").value = params.be_trigger_rr;
+  if (params.tp1_rr !== undefined && params.tp1_rr > 0) document.getElementById("tp1Rr").value = params.tp1_rr;
+  if (params.tp1_close_pct !== undefined) document.getElementById("tp1ClosePct").value = Math.round(params.tp1_close_pct * 100);
+  if (params.tp2_rr !== undefined) document.getElementById("tp2Rr").value = params.tp2_rr;
   if (params.max_trigger_wait_bars !== undefined) document.getElementById("maxWaitBars").value = params.max_trigger_wait_bars;
   document.getElementById("autoTuneToggle").checked = false;
   syncAutoTuneInputs();
@@ -803,6 +831,13 @@ document.getElementById("backtestForm").addEventListener("submit", async (e) => 
     formData.append("opp_wick_max", document.getElementById("oppWickMax").value);
     formData.append("slope_bars", document.getElementById("slopeBars").value);
     formData.append("min_slope_atr", document.getElementById("minSlopeAtr").value);
+    formData.append("entry_buffer_atr", document.getElementById("entryBufferAtr").value);
+    formData.append("min_adx", document.getElementById("minAdx").value);
+    formData.append("block_dead_session", document.getElementById("blockDeadSession").checked);
+    formData.append("be_trigger_rr", document.getElementById("beTriggerRr").value);
+    formData.append("tp1_rr", document.getElementById("tp1Rr").value);
+    formData.append("tp1_close_pct", document.getElementById("tp1ClosePct").value);
+    formData.append("tp2_rr", document.getElementById("tp2Rr").value);
     formData.append("max_trigger_wait_bars", document.getElementById("maxWaitBars").value);
     formData.append("fee_pct", document.getElementById("feePct").value);
     formData.append("ml_threshold", document.getElementById("mlThreshold").value);
@@ -974,6 +1009,10 @@ function renderScorecardGrid(data) {
             <span class="sm-label">${t("lblNetProfit")}</span>
             <span class="sm-val" style="color:${netColor}">${m.net_r_total >= 0 ? "+" : ""}${m.net_r_total}R</span>
           </div>
+          ${s.exit_plan ? `<div class="sm-item" style="grid-column: span 2; margin-top:4px; border-top:1px solid var(--border); padding-top:6px;">
+            <span class="sm-label">${t("thExitPlan")} (${s.exit_plan.net_r_total >= 0 ? "+" : ""}${s.exit_plan.net_r_total}R)</span>
+            <span class="sm-val ltr-num" style="font-size:11px;">${s.exit_plan.exit_plan_label}</span>
+          </div>` : ""}
         </div>
       </div>`;
     })
@@ -1018,6 +1057,7 @@ function renderAutoTuneLab(data) {
           <div class="sm-item"><span class="sm-label">wait_bars</span><span class="sm-val">${bp.max_trigger_wait_bars ?? "—"}</span></div>
           <div class="sm-item"><span class="sm-label">${t("lblOptRR")}</span><span class="sm-val">${m.rr_target}R</span></div>
           <div class="sm-item"><span class="sm-label">${t("lblWinRate")}</span><span class="sm-val">${m.win_rate_pct}%</span></div>
+          ${bp.exit_plan_label ? `<div class="sm-item" style="grid-column: span 2;"><span class="sm-label">${t("thExitPlan")} (${bp.exit_net_r >= 0 ? "+" : ""}${bp.exit_net_r}R)</span><span class="sm-val ltr-num" style="font-size:11px;">${bp.exit_plan_label}</span></div>` : ""}
         </div>
         <button type="button" class="btn-apply-params" data-apply-sid="${sid}">${t("applyToManual")}</button>
       </div>`;
@@ -1082,6 +1122,7 @@ function renderTuneHistoryTable() {
         <td class="num-cell">${r.min_slope_atr ?? "—"}</td>
         <td class="num-cell">${r.max_trigger_wait_bars}</td>
         <td class="num-cell"><b>${r.optimal_rr}R</b></td>
+        <td class="num-cell" style="font-size:11px; color:var(--text-secondary);">${r.exit_plan_label || "—"}</td>
         <td class="num-cell">${r.trades_count}</td>
         <td class="num-cell">${r.win_rate_pct}%</td>
         <td class="num-cell">${r.avg_max_rr}R</td>
@@ -1800,6 +1841,36 @@ async function openTradeChartModal(tradesList, index) {
       axisLabelVisible: true,
       title: `TP (${trade.rr_target}R): ${trade.tp_price}`,
     });
+    if (trade.be_trigger_price) {
+      candleSeries.createPriceLine({
+        price: trade.be_trigger_price,
+        color: "#38bdf8",
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: `${t("chartBeLabel")}: ${trade.be_trigger_price}`,
+      });
+    }
+    if (trade.tp1_price) {
+      candleSeries.createPriceLine({
+        price: trade.tp1_price,
+        color: "#34d399",
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: `${t("chartTp1Label")}: ${trade.tp1_price}`,
+      });
+    }
+    if (trade.tp2_price) {
+      candleSeries.createPriceLine({
+        price: trade.tp2_price,
+        color: "#059669",
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dotted,
+        axisLabelVisible: true,
+        title: `${t("chartTp2Label")}: ${trade.tp2_price}`,
+      });
+    }
     if (trade.max_rr_price) {
       candleSeries.createPriceLine({
         price: trade.max_rr_price,

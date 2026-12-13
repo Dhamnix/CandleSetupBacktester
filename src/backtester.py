@@ -121,6 +121,186 @@ def evaluate_fixed_rr_on_trades(
     return df
 
 
+def _resolve_exit_param(val: float | dict[str, float], sid: str, default: float) -> float:
+    if isinstance(val, dict):
+        return float(val.get(sid, default))
+    return float(val)
+
+
+def simulate_single_trade_multistage(
+    *,
+    entry_price: float,
+    sl_price: float,
+    one_r: float,
+    direction: int,
+    stopped_on_trigger_bar: bool,
+    path_fav_r: tuple[float, ...] | list[float],
+    path_adv_r: tuple[float, ...] | list[float],
+    be_trigger_rr: float = 2.0,
+    tp1_rr: float = 5.0,
+    tp1_close_pct: float = 0.40,
+    tp2_rr: float = 10.0,
+    fee_rate: float = 0.0003,
+) -> tuple[float, str, float]:
+    """
+    Simulate candle-by-candle multi-stage exit management with exact leg fees:
+      1. Move SL to Break-Even (fee-adjusted so remaining leg nets 0.0R) at `be_trigger_rr`.
+      2. Close `tp1_close_pct` at `tp1_rr`.
+      3. Close remaining position at `tp2_rr`.
+    Returns (net_r, exit_stage, final_exit_price).
+    """
+    if stopped_on_trigger_bar or not path_fav_r:
+        fee_r = ((entry_price + max(sl_price, 0.0)) * fee_rate) / one_r
+        return -1.0 - fee_r, "SL", sl_price
+
+    remaining = 1.0
+    realized_gross_r = 0.0
+    fee_r_total = (entry_price * fee_rate) / one_r  # entry leg fee
+
+    # Fee-adjusted Break-Even R so remaining leg nets 0.0R if stopped at BE
+    be_sl_r = (2.0 * entry_price * fee_rate) / one_r if entry_price > 0 else 0.0
+    be_active = False
+    tp1_hit = False
+    current_sl_r = -1.0
+    exit_stage = "SL"
+    last_exit_price = sl_price
+
+    def _r_to_price(r_mult: float) -> float:
+        return entry_price + r_mult * one_r if direction == 1 else entry_price - r_mult * one_r
+
+    for idx_bar, (fav_r, adv_r) in enumerate(zip(path_fav_r, path_adv_r)):
+        # On bars after entry trigger, check SL/BE first (conservative intrabar rule)
+        if idx_bar > 0 and adv_r <= current_sl_r:
+            exit_px = max(_r_to_price(current_sl_r), 0.0)
+            realized_gross_r += remaining * current_sl_r
+            fee_r_total += remaining * (exit_px * fee_rate) / one_r
+            remaining = 0.0
+            exit_stage = ("TP1+BE" if tp1_hit else "BE") if be_active else ("TP1+SL" if tp1_hit else "SL")
+            last_exit_price = exit_px
+            break
+
+        # Upside stage checks in order: BE trigger -> TP1 -> TP2
+        if be_trigger_rr > 0.0 and not be_active and fav_r >= be_trigger_rr:
+            be_active = True
+            current_sl_r = be_sl_r
+
+        if tp1_close_pct > 0.0 and not tp1_hit and fav_r >= tp1_rr and remaining > 1e-9:
+            close_frac = min(remaining, max(0.0, min(1.0, tp1_close_pct)))
+            tp1_px = max(_r_to_price(tp1_rr), 0.0)
+            realized_gross_r += close_frac * tp1_rr
+            fee_r_total += close_frac * (tp1_px * fee_rate) / one_r
+            remaining -= close_frac
+            tp1_hit = True
+            last_exit_price = tp1_px
+            if remaining <= 1e-9:
+                exit_stage = "TP1"
+                break
+
+        if remaining > 1e-9 and fav_r >= tp2_rr:
+            tp2_px = max(_r_to_price(tp2_rr), 0.0)
+            realized_gross_r += remaining * tp2_rr
+            fee_r_total += remaining * (tp2_px * fee_rate) / one_r
+            remaining = 0.0
+            exit_stage = "TP2"
+            last_exit_price = tp2_px
+            break
+
+    if remaining > 1e-9:
+        exit_px = max(_r_to_price(current_sl_r), 0.0)
+        realized_gross_r += remaining * current_sl_r
+        fee_r_total += remaining * (exit_px * fee_rate) / one_r
+        exit_stage = ("TP1+BE" if tp1_hit else "BE") if be_active else ("TP1+SL" if tp1_hit else "SL")
+        last_exit_price = exit_px
+
+    net_r = realized_gross_r - fee_r_total
+    return net_r, exit_stage, last_exit_price
+
+
+def evaluate_multistage_exit_on_trades(
+    active_trades: pd.DataFrame,
+    be_trigger_rr: float | dict[str, float] = 2.0,
+    tp1_rr: float | dict[str, float] = 5.0,
+    tp1_close_pct: float | dict[str, float] = 0.40,
+    tp2_rr: float | dict[str, float] = 10.0,
+    fee_rate: float = 0.0003,
+) -> pd.DataFrame:
+    """Evaluate multi-stage BE + TP1 + TP2 exit plan on all active trades."""
+    if active_trades.empty:
+        return active_trades.copy()
+
+    df = active_trades.copy()
+    has_paths = "path_fav_r" in df.columns and "path_adv_r" in df.columns
+
+    net_rs = []
+    stages = []
+    exit_prices = []
+    be_prices = []
+    tp1_prices = []
+    tp2_prices = []
+    rr_targets = []
+    is_wins = []
+
+    for _, r in df.iterrows():
+        sid = str(r["strategy_id"])
+        be_r = _resolve_exit_param(be_trigger_rr, sid, 2.0)
+        t1_r = _resolve_exit_param(tp1_rr, sid, 5.0)
+        t1_pct = _resolve_exit_param(tp1_close_pct, sid, 0.40)
+        t2_r = _resolve_exit_param(tp2_rr, sid, 10.0)
+
+        ep = float(r["entry_price"])
+        slp = float(r["sl_price"])
+        one_r = float(r["one_r"])
+        sig = int(r["direction"])
+
+        if has_paths:
+            net_r, stage, ex_px = simulate_single_trade_multistage(
+                entry_price=ep,
+                sl_price=slp,
+                one_r=one_r,
+                direction=sig,
+                stopped_on_trigger_bar=bool(r.get("stopped_on_trigger_bar", False)),
+                path_fav_r=r["path_fav_r"],
+                path_adv_r=r["path_adv_r"],
+                be_trigger_rr=be_r,
+                tp1_rr=t1_r,
+                tp1_close_pct=t1_pct,
+                tp2_rr=t2_r,
+                fee_rate=fee_rate,
+            )
+        else:
+            max_rr = float(r["max_rr"])
+            win = max_rr >= t2_r
+            ex_px = (ep + t2_r * one_r if sig == 1 else ep - t2_r * one_r) if win else slp
+            fee_r = ((ep + max(ex_px, 0.0)) * fee_rate) / one_r
+            net_r = (t2_r - fee_r) if win else (-1.0 - fee_r)
+            stage = "TP2" if win else "SL"
+
+        be_px = (ep + be_r * one_r if sig == 1 else ep - be_r * one_r) if be_r > 0 else np.nan
+        tp1_px = (ep + t1_r * one_r if sig == 1 else ep - t1_r * one_r) if t1_pct > 0 else np.nan
+        tp2_px = ep + t2_r * one_r if sig == 1 else ep - t2_r * one_r
+
+        net_rs.append(net_r)
+        stages.append(stage)
+        exit_prices.append(ex_px)
+        be_prices.append(be_px)
+        tp1_prices.append(tp1_px)
+        tp2_prices.append(tp2_px)
+        rr_targets.append(t2_r)
+        is_wins.append(1 if net_r > 0.0 else 0)
+
+    df["rr_target"] = rr_targets
+    df["be_trigger_price"] = be_prices
+    df["tp1_price"] = tp1_prices
+    df["tp2_price"] = tp2_prices
+    df["tp_price"] = tp2_prices
+    df["exit_price"] = exit_prices
+    df["exit_stage"] = stages
+    df["outcome"] = ["win" if w == 1 else "loss" for w in is_wins]
+    df["target"] = is_wins
+    df["net_r"] = net_rs
+    return df
+
+
 def backtest_strategy_chart(
     enriched_df: pd.DataFrame,
     strategy_id: str,
@@ -162,7 +342,41 @@ def backtest_strategy_chart(
     setup_records: list[dict] = []
     next_allowed_idx = 0
 
+    filt_adx_arr = (
+        enriched_df["filtered_by_adx"].to_numpy(dtype=np.int64)
+        if "filtered_by_adx" in enriched_df.columns
+        else None
+    )
+    filt_sess_arr = (
+        enriched_df["filtered_by_session"].to_numpy(dtype=np.int64)
+        if "filtered_by_session" in enriched_df.columns
+        else None
+    )
+
     for i in range(n - 1):
+        if filt_adx_arr is not None and filt_adx_arr[i] == 1:
+            setup_records.append(
+                {
+                    "strategy_id": strategy_id,
+                    "symbol": symbol,
+                    "timeframe": timeframe,
+                    "signal_time": timestamps[i],
+                    "status": "FILTERED_ADX",
+                }
+            )
+            continue
+        if filt_sess_arr is not None and filt_sess_arr[i] == 1:
+            setup_records.append(
+                {
+                    "strategy_id": strategy_id,
+                    "symbol": symbol,
+                    "timeframe": timeframe,
+                    "signal_time": timestamps[i],
+                    "status": "FILTERED_SESSION",
+                }
+            )
+            continue
+
         if not config.allow_overlapping and i < next_allowed_idx:
             continue
 
@@ -233,32 +447,49 @@ def backtest_strategy_chart(
         if status != "active":
             continue
 
-        # Track Max R:R (MFE) strictly before SL is touched
+        # Track Max R:R (MFE) & candle-by-candle path strictly before SL is touched
+        path_fav_r: list[float] = []
+        path_adv_r: list[float] = []
         if stopped_on_trigger_bar:
             max_rr = 0.0
             exit_idx = trigger_idx
             resolved = True
+            path_fav_r.append(0.0)
+            path_adv_r.append(-1.0)
         else:
             if sig == 1:
-                max_rr = max(0.0, (highs[trigger_idx] - entry_price) / one_r)
+                fav0 = max(0.0, (highs[trigger_idx] - entry_price) / one_r)
+                adv0 = min(0.0, (lows[trigger_idx] - entry_price) / one_r)
             else:
-                max_rr = max(0.0, (entry_price - lows[trigger_idx]) / one_r)
+                fav0 = max(0.0, (entry_price - lows[trigger_idx]) / one_r)
+                adv0 = min(0.0, (entry_price - highs[trigger_idx]) / one_r)
+            max_rr = fav0
+            path_fav_r.append(fav0)
+            path_adv_r.append(adv0)
 
             exit_idx = n - 1
             resolved = False
             for k in range(trigger_idx + 1, n):
                 if sig == 1:
+                    fav_k = (highs[k] - entry_price) / one_r
+                    adv_k = (lows[k] - entry_price) / one_r
+                    path_fav_r.append(fav_k)
+                    path_adv_r.append(adv_k)
                     if lows[k] <= sl_price:
                         exit_idx = k
                         resolved = True
                         break
-                    max_rr = max(max_rr, (highs[k] - entry_price) / one_r)
+                    max_rr = max(max_rr, fav_k)
                 else:
+                    fav_k = (entry_price - lows[k]) / one_r
+                    adv_k = (entry_price - highs[k]) / one_r
+                    path_fav_r.append(fav_k)
+                    path_adv_r.append(adv_k)
                     if highs[k] >= sl_price:
                         exit_idx = k
                         resolved = True
                         break
-                    max_rr = max(max_rr, (entry_price - lows[k]) / one_r)
+                    max_rr = max(max_rr, fav_k)
 
         if not resolved or trigger_idx <= i or exit_idx < trigger_idx:
             continue
@@ -292,6 +523,9 @@ def backtest_strategy_chart(
             "one_r": one_r,
             "max_rr": max_rr,
             "max_rr_price": max_rr_price,
+            "stopped_on_trigger_bar": stopped_on_trigger_bar,
+            "path_fav_r": tuple(path_fav_r),
+            "path_adv_r": tuple(path_adv_r),
         }
         for col, arr in feat_arrays.items():
             val = arr[i]

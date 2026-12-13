@@ -27,8 +27,12 @@ DEFAULT_SETUP_PARAMS: dict[str, Any] = {
     "opp_wick_max": 2.0,
     "slope_bars": 1,
     "min_slope_atr": 0.05,
-    "tick_buffer_atr": 0.01,
-    "sl_buffer_atr": 0.05,
+    "entry_buffer_atr": 0.05,
+    "sl_buffer_atr": 0.0,
+    "min_adx": 18.0,
+    "block_dead_session": True,
+    "dead_session_start_utc": 0,
+    "dead_session_end_utc": 6,
     "max_trigger_wait_bars": 3,
 }
 
@@ -140,6 +144,28 @@ def compute_setup_signals(
     else:
         raise ValueError(f"Unknown setup_key: {setup_key}")
 
+    # Trend Strength (ADX >= min_adx) & Low-Liquidity Session Filter (00:00-06:00 UTC)
+    raw_pre_filter = active_sig.copy()
+    min_adx = float(cfg.get("min_adx", 18.0))
+    adx_ok = (adx >= min_adx) if min_adx > 0.0 else pd.Series(True, index=out.index)
+
+    block_dead = bool(cfg.get("block_dead_session", True))
+    if block_dead and "timestamp" in out.columns:
+        hrs = pd.to_datetime(out["timestamp"], utc=True).dt.hour
+        s_start = int(cfg.get("dead_session_start_utc", 0))
+        s_end = int(cfg.get("dead_session_end_utc", 6))
+        if s_start < s_end:
+            session_ok = ~((hrs >= s_start) & (hrs < s_end))
+        else:
+            session_ok = ~((hrs >= s_start) | (hrs < s_end))
+    else:
+        session_ok = pd.Series(True, index=out.index)
+
+    out["raw_setup_pre_filter"] = raw_pre_filter.astype(np.int64)
+    out["filtered_by_adx"] = (raw_pre_filter & (~adx_ok)).astype(np.int64)
+    out["filtered_by_session"] = (raw_pre_filter & adx_ok & (~session_ok)).astype(np.int64)
+    active_sig = raw_pre_filter & adx_ok & session_ok
+
     # Confirmation flags
     rsi_prev = rsi.shift(1)
     rsi_long = (rsi > float(cfg["rsi_overbought"])) & (
@@ -151,9 +177,15 @@ def compute_setup_signals(
     vol_up = volume > volume.shift(1)
     ma_vol_up = volume > vol_ma
 
-    # Standardized BaseStrategy outputs
-    tick_buf = float(cfg["tick_buffer_atr"]) * atr
-    sl_buf = float(cfg["sl_buffer_atr"]) * atr
+    # Standardized BaseStrategy outputs (entry buffer + opposite-wick SL)
+    if params and "entry_buffer_atr" in params:
+        entry_buf_mult = float(params["entry_buffer_atr"])
+    elif params and "tick_buffer_atr" in params:
+        entry_buf_mult = float(params["tick_buffer_atr"])
+    else:
+        entry_buf_mult = float(cfg.get("entry_buffer_atr", 0.05))
+    tick_buf = entry_buf_mult * atr
+    sl_buf = float(cfg.get("sl_buffer_atr", 0.0)) * atr
 
     out["signal"] = np.where(active_sig, sig_dir, 0)
     out["order_type"] = "STOP"
