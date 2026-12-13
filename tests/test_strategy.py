@@ -330,16 +330,17 @@ class TestAgnosticEngineAndServer(unittest.TestCase):
         self.assertEqual(prog_json["percent"], 100)
         self.assertIn("strategies", prog_json["result"])
 
-        # Verify GET /api/trade-chart using first trade from trade_log
-        t0 = prog_json["result"]["trade_log"][0]
-        self.assertIn("setup_ts", t0)
-        self.assertIn("max_rr_price", t0)
+        # Verify strict next-bar entry & exact historical candle slicing in /api/trade-chart
+        t0 = prog_json["result"]["trade_log"][-1]  # earliest trade in log
+        self.assertGreater(t0["entry_ts"], t0["setup_ts"])
+        self.assertGreaterEqual(t0["exit_ts"], t0["entry_ts"])
         res_chart = client.get(
             "/api/trade-chart",
             params={
                 "symbol": t0["symbol"],
                 "timeframe": t0["timeframe"],
                 "setup_time": str(t0["setup_ts"]),
+                "entry_time": str(t0["entry_ts"]),
                 "exit_time": str(t0["exit_ts"]),
                 "bars_before": 10,
                 "bars_after": 10,
@@ -347,8 +348,12 @@ class TestAgnosticEngineAndServer(unittest.TestCase):
         )
         self.assertEqual(res_chart.status_code, 200)
         chart_json = res_chart.json()
-        self.assertGreater(len(chart_json["candles"]), 0)
+        candles = chart_json["candles"]
+        self.assertGreater(len(candles), 0)
         self.assertGreater(len(chart_json["sma7"]), 0)
+        self.assertLessEqual(candles[0]["time"], chart_json["setup_ts"])
+        self.assertGreater(chart_json["entry_ts"], chart_json["setup_ts"])
+        self.assertGreaterEqual(candles[-1]["time"], chart_json["exit_ts"])
 
 
 if __name__ == "__main__":

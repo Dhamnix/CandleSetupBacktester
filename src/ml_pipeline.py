@@ -528,7 +528,10 @@ def _simulate_exit_management(
         sma_cache: dict[tuple[str, str], tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
         for key, cdf in raw_charts.items():
             s_df = cdf.sort_values("timestamp").reset_index(drop=True)
-            ts_arr = (pd.to_datetime(s_df["timestamp"], utc=True).astype("int64") // 10**9).to_numpy()
+            ts_arr = (
+                pd.to_datetime(s_df["timestamp"], utc=True)
+                - pd.Timestamp("1970-01-01", tz="UTC")
+            ).dt.total_seconds().astype("int64").to_numpy()
             sma7 = tv_sma(s_df["close"].astype(np.float64), 7).to_numpy()
             closes = s_df["close"].to_numpy(dtype=np.float64)
             sma_cache[key] = (ts_arr, closes, sma7)
@@ -590,7 +593,10 @@ def _analyze_entry_buffer_and_htf(
     htf_cache: dict[tuple[str, str], tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
     for (sym, tf), cdf in raw_charts.items():
         s_df = cdf.sort_values("timestamp").reset_index(drop=True)
-        ts_arr = (pd.to_datetime(s_df["timestamp"], utc=True).astype("int64") // 10**9).to_numpy()
+        ts_arr = (
+            pd.to_datetime(s_df["timestamp"], utc=True)
+            - pd.Timestamp("1970-01-01", tz="UTC")
+        ).dt.total_seconds().astype("int64").to_numpy()
         atr_arr = tv_atr(
             s_df["high"].astype(np.float64),
             s_df["low"].astype(np.float64),
@@ -605,7 +611,9 @@ def _analyze_entry_buffer_and_htf(
         htf_sma7 = tv_sma(htf_close, 7)
         htf_up = (htf_sma7 > htf_sma7.shift(1)).dropna()
         if not htf_up.empty:
-            htf_ts = (htf_up.index.astype("int64") // 10**9).to_numpy()
+            htf_ts = (
+                htf_up.index - pd.Timestamp("1970-01-01", tz="UTC")
+            ).total_seconds().astype("int64").to_numpy()
             htf_cache[(sym, f"{tf}_htf")] = (htf_ts, htf_up.to_numpy(dtype=bool), np.array([]))
 
     for _, tr in evaluated_trades.iterrows():

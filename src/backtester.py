@@ -256,7 +256,7 @@ def backtest_strategy_chart(
                         break
                     max_rr = max(max_rr, (entry_price - lows[k]) / one_r)
 
-        if not resolved:
+        if not resolved or trigger_idx <= i or exit_idx < trigger_idx:
             continue
 
         if not config.allow_overlapping:

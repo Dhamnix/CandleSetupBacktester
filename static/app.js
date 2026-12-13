@@ -1618,11 +1618,13 @@ async function openTradeChartModal(tradesList, index) {
 
   try {
     const setupParam = trade.setup_ts ?? trade.setup_time ?? trade.entry_time;
+    const entryParam = trade.entry_ts ?? trade.entry_time;
     const exitParam = trade.exit_ts ?? trade.exit_time ?? trade.entry_time;
     const qs = new URLSearchParams({
       symbol: trade.symbol,
       timeframe: trade.timeframe,
       setup_time: String(setupParam),
+      entry_time: String(entryParam),
       exit_time: String(exitParam),
       bars_before: "60",
       bars_after: "40",
@@ -1652,8 +1654,9 @@ async function openTradeChartModal(tradesList, index) {
     tvChartInstance = chart;
 
     const candles = data.candles || [];
-    const entryTs = trade.entry_ts ?? setupParam;
-    const exitTs = trade.exit_ts ?? exitParam;
+    const setupTs = data.setup_ts ?? setupParam;
+    const entryTs = data.entry_ts ?? entryParam;
+    const exitTs = data.exit_ts ?? exitParam;
     const spanCandles = candles.filter((c) => c.time >= entryTs && c.time <= exitTs);
 
     // Shaded TP & SL Risk/Reward Zones (Entry -> Exit)
@@ -1742,30 +1745,30 @@ async function openTradeChartModal(tradesList, index) {
       });
     }
 
-    // Markers (Setup, Entry, Exit)
+    // Markers (Setup on bar i, Entry on bar j >= i+1, Exit on bar k >= j)
     const isLong = (trade.side || "LONG") === "LONG";
     const markers = [];
-    if (trade.setup_ts) {
+    if (setupTs) {
       markers.push({
-        time: trade.setup_ts,
+        time: setupTs,
         position: isLong ? "belowBar" : "aboveBar",
         color: "#f59e0b",
         shape: isLong ? "arrowUp" : "arrowDown",
-        text: "SETUP",
+        text: "SETUP (CLOSED)",
       });
     }
-    if (trade.entry_ts) {
+    if (entryTs) {
       markers.push({
-        time: trade.entry_ts,
+        time: entryTs,
         position: isLong ? "belowBar" : "aboveBar",
         color: "#4f7df3",
         shape: "circle",
         text: `ENTRY @ ${trade.entry_price}`,
       });
     }
-    if (trade.exit_ts) {
+    if (exitTs) {
       markers.push({
-        time: trade.exit_ts,
+        time: exitTs,
         position: isLong ? "aboveBar" : "belowBar",
         color: trade.outcome === "WIN" ? "#10b981" : "#ef4444",
         shape: isLong ? "arrowDown" : "arrowUp",

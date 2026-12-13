@@ -700,6 +700,7 @@ async def get_trade_chart(
     timeframe: str,
     setup_time: str,
     exit_time: str,
+    entry_time: str | None = None,
     bars_before: int = 60,
     bars_after: int = 40,
 ) -> JSONResponse:
@@ -727,17 +728,36 @@ async def get_trade_chart(
         )
 
     df = df.sort_values("timestamp").reset_index(drop=True)
-    ts_sec = (pd.to_datetime(df["timestamp"], utc=True).astype("int64") // 10**9).to_numpy()
+    ts_utc = pd.to_datetime(df["timestamp"], utc=True)
+    ts_sec = (
+        ts_utc - pd.Timestamp("1970-01-01", tz="UTC")
+    ).dt.total_seconds().astype("int64").to_numpy()
+
     sma7 = tv_sma(df["close"].astype(np.float64), 7)
     sma7_up = sma7 > sma7.shift(1)
 
     setup_sec = _parse_ts_seconds(setup_time)
     exit_sec = _parse_ts_seconds(exit_time)
+    entry_sec = _parse_ts_seconds(entry_time) if entry_time else None
+
+    if setup_sec < int(ts_sec[0]) or setup_sec > int(ts_sec[-1]):
+        raise HTTPException(
+            status_code=404,
+            detail=f"setup_time {setup_time} is outside cached range for {symbol} ({timeframe}).",
+        )
 
     setup_idx = int(np.searchsorted(ts_sec, setup_sec, side="left"))
-    exit_idx = int(np.searchsorted(ts_sec, exit_sec, side="left"))
     setup_idx = max(0, min(len(df) - 1, setup_idx))
+
+    exit_idx = int(np.searchsorted(ts_sec, exit_sec, side="left"))
     exit_idx = max(setup_idx, min(len(df) - 1, exit_idx))
+
+    if entry_sec is not None:
+        entry_idx = int(np.searchsorted(ts_sec, entry_sec, side="left"))
+        entry_idx = max(setup_idx + 1, min(len(df) - 1, entry_idx))
+        snapped_entry_ts = int(ts_sec[entry_idx])
+    else:
+        snapped_entry_ts = None
 
     start_idx = max(0, setup_idx - max(0, bars_before))
     end_idx = min(len(df), exit_idx + max(0, bars_after) + 1)
@@ -767,7 +787,15 @@ async def get_trade_chart(
                 }
             )
 
-    return JSONResponse({"candles": candles, "sma7": sma7_points})
+    return JSONResponse(
+        {
+            "candles": candles,
+            "sma7": sma7_points,
+            "setup_ts": int(ts_sec[setup_idx]),
+            "entry_ts": snapped_entry_ts,
+            "exit_ts": int(ts_sec[exit_idx]),
+        }
+    )
 
 
 @app.get("/api/combination-trades/{job_id}/{combination_id}")
