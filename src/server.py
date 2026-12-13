@@ -26,6 +26,15 @@ from fastapi.staticfiles import StaticFiles
 import numpy as np
 import pandas as pd
 
+from src.audit_logger import (
+    build_diagnostic_audit_log,
+    compute_run_hash,
+    compute_strategy_code_hashes,
+    load_cached_result,
+    read_cached_log,
+    save_cached_result,
+    write_run_audit_log,
+)
 from src.backtester import (
     BacktestConfig,
     compute_metrics,
@@ -58,6 +67,8 @@ from src.strategy_registry import discover_strategies, list_strategies_metadata
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
 STATIC_DIR.mkdir(parents=True, exist_ok=True)
+LOGS_DIR = BASE_DIR / "logs"
+LOGS_DIR.mkdir(parents=True, exist_ok=True)
 
 MFE_BIN_EDGES = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, float("inf")]
 MFE_BIN_LABELS = [
@@ -147,6 +158,62 @@ def _execute_pipeline_core(
     days = max(7, min(365, int(days)))
     ml_threshold = round(max(0.50, min(0.80, float(ml_threshold))), 2)
     fee_rate = max(0.0, float(fee_pct)) / 100.0
+
+    # Deterministic SHA-256 Run Hash & Cache Check
+    strategy_code_hashes = compute_strategy_code_hashes(BASE_DIR / "strategies")
+    hash_payload = {
+        "strategy_ids": list(selected_strategies.keys()),
+        "symbols": symbol_list,
+        "timeframes": tf_list,
+        "days": days,
+        "main_wick_mult": float(main_wick_mult),
+        "opp_wick_max": float(opp_wick_max),
+        "slope_bars": int(slope_bars),
+        "min_slope_atr": max(0.0, float(min_slope_atr)),
+        "max_trigger_wait_bars": int(max_trigger_wait_bars),
+        "fee_pct": float(fee_pct),
+        "ml_threshold": ml_threshold,
+        "ml_model_type": ml_model_type,
+        "auto_tune": bool(auto_tune),
+    }
+    run_hash = compute_run_hash(hash_payload, strategy_code_hashes, uploaded_csv_blobs)
+
+    if not force_refresh:
+        cached_res, cached_log, cached_combos = load_cached_result(LOGS_DIR, run_hash)
+        if cached_res is not None:
+            for filename, blob in uploaded_csv_blobs:
+                try:
+                    key, df = parse_ohlcv_csv(io.BytesIO(blob), filename)
+                    with JOBS_LOCK:
+                        CUSTOM_CHARTS_CACHE[key] = df
+                except Exception:
+                    pass
+            elapsed_cache = round(time.perf_counter() - t_start, 3)
+            if job_id:
+                with JOBS_LOCK:
+                    if job_id in JOBS:
+                        JOBS[job_id]["combo_trades"] = cached_combos
+            out = dict(cached_res)
+            out["job_id"] = job_id
+            out["from_cache"] = True
+            out["run_hash"] = run_hash
+            out["diagnostic_log"] = cached_log or out.get("diagnostic_log", "")
+            exec_stats = dict(out.get("execution_stats", {}))
+            exec_stats["elapsed_seconds"] = elapsed_cache
+            out["execution_stats"] = exec_stats
+            write_run_audit_log(
+                LOGS_DIR,
+                run_hash,
+                f"[CACHE HIT in {elapsed_cache:.3f}s]\n{out['diagnostic_log']}",
+            )
+            _set_job_progress(
+                job_id,
+                100,
+                "done",
+                f"Loaded from cache ({elapsed_cache:.2f}s)!",
+                f"از کش بازیابی شد ({elapsed_cache:.2f} ثانیه)!",
+            )
+            return out
 
     # 1. Multithreaded Data Fetching
     _set_job_progress(
@@ -507,10 +574,26 @@ def _execute_pipeline_core(
         f"{elapsed:.2f}s using {cpu_cores} CPU cores"
     )
     print(f"[Pipeline] {summary_log}")
-    _set_job_progress(job_id, 100, "done", "Complete!", "تکمیل شد!")
+    total_candles_scanned = sum(int(len(df)) for df in raw_charts.values())
+    diagnostic_log = build_diagnostic_audit_log(
+        run_hash=run_hash,
+        cache_status="FRESH RUN" + (" (force_refresh)" if force_refresh else ""),
+        elapsed_seconds=elapsed,
+        cpu_cores=cpu_cores,
+        config_payload=hash_payload,
+        total_candles_scanned=total_candles_scanned,
+        setups_df=setups_df,
+        evaluated_df=evaluated,
+        strategies_payload=strategies_payload,
+        granular_matrix=granular_matrix,
+        warnings=warnings,
+    )
 
-    return {
+    result_payload = {
         "job_id": job_id,
+        "run_hash": run_hash,
+        "from_cache": False,
+        "diagnostic_log": diagnostic_log,
         "strategies": strategies_payload,
         "optimization_summary": optimization_summary,
         "universal_peak": universal_peak,
@@ -529,6 +612,10 @@ def _execute_pipeline_core(
             "summary_log": summary_log,
         },
     }
+    save_cached_result(LOGS_DIR, run_hash, result_payload, diagnostic_log, combo_trades_map)
+    write_run_audit_log(LOGS_DIR, run_hash, diagnostic_log)
+    _set_job_progress(job_id, 100, "done", "Complete!", "تکمیل شد!")
+    return result_payload
 
 
 @app.get("/")
@@ -539,6 +626,14 @@ async def serve_index() -> FileResponse:
 @app.get("/api/strategies")
 async def get_strategies() -> JSONResponse:
     return JSONResponse({"strategies": list_strategies_metadata()})
+
+
+@app.get("/api/logs/{run_hash}")
+async def get_run_log(run_hash: str) -> JSONResponse:
+    log_text = read_cached_log(LOGS_DIR, run_hash)
+    if log_text is None:
+        raise HTTPException(status_code=404, detail=f"Diagnostic log not found for hash {run_hash}.")
+    return JSONResponse({"run_hash": run_hash, "log": log_text})
 
 
 @app.get("/api/config")

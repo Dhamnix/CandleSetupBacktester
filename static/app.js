@@ -27,6 +27,11 @@ const TRANSLATIONS = {
     runBtn: "Run Backtest & Train ML",
     runningBtn: "Running Parallel Pipeline...",
     ccxtReady: "CCXT Ready",
+    viewLogBtn: "View Diagnostic Log",
+    copyAiLogBtn: "📋 Copy Log for AI",
+    diagLogTitle: "AI Diagnostic Audit Log",
+    cacheHitFmt: (sec, h) => `⚡ Cached Result (${sec}s) • Hash: #${(h || "").slice(0, 8)}`,
+    copyToast: "Diagnostic log copied — paste it to AI for analysis",
     exportCsv: "Export CSV",
     downloadCsv: "Download CSV",
     loadingTitle: "Executing Quant Pipeline...",
@@ -182,6 +187,11 @@ const TRANSLATIONS = {
     runBtn: "اجرای بکتست و آموزش هوش مصنوعی",
     runningBtn: "در حال اجرای موازی...",
     ccxtReady: "CCXT آماده",
+    viewLogBtn: "مشاهده لاگ تشخیصی",
+    copyAiLogBtn: "📋 کپی لاگ برای هوش مصنوعی",
+    diagLogTitle: "لاگ تشخیصی و ممیزی هوش مصنوعی",
+    cacheHitFmt: (sec, h) => `⚡ نتیجه از کش بازیابی شد (${sec}s) • #${(h || "").slice(0, 8)}`,
+    copyToast: "لاگ تشخیصی کپی شد — برای تحلیل در چت پیست کنید",
     exportCsv: "خروجی CSV",
     downloadCsv: "دانلود CSV",
     loadingTitle: "در حال اجرای پایپ‌لاین کوانت...",
@@ -433,6 +443,12 @@ function applyLanguage(lang) {
   if (lastPayload) {
     if (lastPayload.execution_stats) {
       document.getElementById("execTimeBadge").textContent = t("execFmt")(lastPayload.execution_stats);
+    }
+    if (lastPayload.from_cache) {
+      document.getElementById("cacheBadge").textContent = t("cacheHitFmt")(
+        lastPayload.execution_stats?.elapsed_seconds ?? "0.00",
+        lastPayload.run_hash
+      );
     }
     renderScorecardGrid(lastPayload);
     renderPeakBanner(lastPayload);
@@ -688,6 +704,22 @@ function setupControls() {
   document.getElementById("exportMatrixCsvBtn").addEventListener("click", downloadMatrixCSV);
   document.getElementById("downloadCsvBtn").addEventListener("click", downloadCSV);
   document.getElementById("topExportBtn").addEventListener("click", downloadCSV);
+  document.getElementById("copyAiLogBtn").addEventListener("click", copyDiagnosticLog);
+  document.getElementById("modalCopyLogBtn").addEventListener("click", copyDiagnosticLog);
+  document.getElementById("viewLogBtn").addEventListener("click", openDiagnosticLogModal);
+  document.getElementById("closeLogModalBtn").addEventListener("click", () => {
+    document.getElementById("diagnosticLogModal").classList.add("hidden");
+  });
+  document.getElementById("diagnosticLogModal").addEventListener("click", (e) => {
+    if (e.target.id === "diagnosticLogModal") {
+      document.getElementById("diagnosticLogModal").classList.add("hidden");
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      document.getElementById("diagnosticLogModal").classList.add("hidden");
+    }
+  });
   document.getElementById("quickRunBtn").addEventListener("click", () => {
     document.getElementById("backtestForm").requestSubmit();
   });
@@ -824,9 +856,21 @@ document.getElementById("backtestForm").addEventListener("submit", async (e) => 
       badge.textContent = t("execFmt")(data.execution_stats);
       badge.classList.remove("hidden");
     }
+    const cacheBadge = document.getElementById("cacheBadge");
+    if (data.from_cache) {
+      cacheBadge.textContent = t("cacheHitFmt")(
+        data.execution_stats?.elapsed_seconds ?? "0.00",
+        data.run_hash
+      );
+      cacheBadge.classList.remove("hidden");
+    } else {
+      cacheBadge.classList.add("hidden");
+    }
 
     document.getElementById("resultsContainer").classList.remove("hidden");
     document.getElementById("topExportBtn").disabled = false;
+    document.getElementById("viewLogBtn").disabled = false;
+    document.getElementById("copyAiLogBtn").disabled = false;
 
     renderScorecardGrid(data);
     renderPeakBanner(data);
@@ -1805,6 +1849,31 @@ async function openTradeChartModal(tradesList, index) {
     errEl.textContent = `Chart Error: ${err.message}`;
     errEl.classList.remove("hidden");
   }
+}
+
+function openDiagnosticLogModal() {
+  if (!lastPayload) return;
+  document.getElementById("diagLogHashBadge").textContent = `#${(lastPayload.run_hash || "").slice(0, 12)}`;
+  document.getElementById("diagnosticLogPre").textContent = lastPayload.diagnostic_log || "";
+  document.getElementById("diagnosticLogModal").classList.remove("hidden");
+}
+
+async function copyDiagnosticLog() {
+  if (!lastPayload || !lastPayload.diagnostic_log) return;
+  try {
+    await navigator.clipboard.writeText(lastPayload.diagnostic_log);
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = lastPayload.diagnostic_log;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    document.body.removeChild(ta);
+  }
+  const toast = document.getElementById("toastBanner");
+  toast.textContent = t("copyToast");
+  toast.classList.remove("hidden");
+  setTimeout(() => toast.classList.add("hidden"), 2800);
 }
 
 function downloadMatrixCSV() {

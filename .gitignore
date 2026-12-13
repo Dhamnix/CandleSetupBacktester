@@ -15,6 +15,7 @@ data_cache/
 
 # Generated backtest outputs
 outputs/
+logs/
 trades_report.csv
 rr_optimization.csv
 equity_curves.png

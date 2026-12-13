@@ -379,6 +379,28 @@ class TestAgnosticEngineAndServer(unittest.TestCase):
         self.assertGreater(chart_json["entry_ts"], chart_json["setup_ts"])
         self.assertGreaterEqual(candles[-1]["time"], chart_json["exit_ts"])
 
+        # Verify deterministic result cache hit & diagnostic audit log endpoint
+        res_cached = client.post(
+            "/api/run-backtest",
+            data={
+                "symbols": "[]",
+                "timeframes": '["1h"]',
+                "days": "90",
+                "force_refresh": "false",
+            },
+            files=[("custom_files", ("SYNTH_USDT_1h.csv", csv_bytes, "text/csv"))],
+        )
+        self.assertEqual(res_cached.status_code, 200)
+        cached_json = res_cached.json()
+        self.assertTrue(cached_json["from_cache"])
+        self.assertEqual(cached_json["run_hash"], payload["run_hash"])
+        res_log = client.get(f"/api/logs/{payload['run_hash']}")
+        self.assertEqual(res_log.status_code, 200)
+        log_txt = res_log.json()["log"]
+        self.assertIn("[1] RUN FINGERPRINT & CONFIGURATION", log_txt)
+        self.assertIn("[2] PER-STRATEGY FUNNEL & EXECUTION AUDIT", log_txt)
+        self.assertIn("[3] FAILURE & ANOMALY DIAGNOSTICS", log_txt)
+
 
 if __name__ == "__main__":
     unittest.main()

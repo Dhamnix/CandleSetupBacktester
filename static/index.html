@@ -133,12 +133,15 @@
           <span class="status-pill"><span class="pulse-dot"></span><span data-i18n="ccxtReady">CCXT Ready</span></span>
           <span id="configSummary" class="config-summary">3 Assets • 2 Timeframes • 90 Days</span>
           <span id="execTimeBadge" class="exec-badge hidden"></span>
+          <span id="cacheBadge" class="cache-badge hidden"></span>
         </div>
         <div class="top-bar-right">
           <div class="lang-toggle" id="langToggle" role="group" aria-label="Language">
             <button type="button" class="lang-btn active" data-lang="en">EN</button>
             <button type="button" class="lang-btn" data-lang="fa">فا</button>
           </div>
+          <button type="button" id="viewLogBtn" class="btn-export" data-i18n="viewLogBtn" disabled>View Diagnostic Log</button>
+          <button type="button" id="copyAiLogBtn" class="btn-export" data-i18n="copyAiLogBtn" disabled>📋 Copy Log for AI</button>
           <button type="button" id="topExportBtn" class="btn-export" data-i18n="exportCsv" disabled>Export CSV</button>
         </div>
       </header>
@@ -479,6 +482,25 @@
       <div id="modalTelemetry" class="telemetry-strip"></div>
     </div>
   </div>
+
+  <!-- Diagnostic Audit Log Modal -->
+  <div id="diagnosticLogModal" class="modal-backdrop hidden">
+    <div class="modal-panel modal-xl">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <span class="modal-sym" data-i18n="diagLogTitle">AI Diagnostic Audit Log</span>
+          <span id="diagLogHashBadge" class="exec-badge"></span>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="modalCopyLogBtn" class="btn-export" data-i18n="copyAiLogBtn">📋 Copy Log for AI</button>
+          <button type="button" id="closeLogModalBtn" class="modal-close" title="Close (Esc)">✕</button>
+        </div>
+      </div>
+      <pre id="diagnosticLogPre" class="diag-log-pre"></pre>
+    </div>
+  </div>
+
+  <div id="toastBanner" class="toast-banner hidden"></div>
 
   <script src="/static/app.js"></script>
 </body>
