@@ -189,6 +189,185 @@ def optimize_strategies(
     return pd.DataFrame(rows), optimal_by_strategy
 
 
+def _optimize_granular_slice_worker(
+    task: tuple[
+        str,
+        str,
+        str,
+        str,
+        str,
+        pd.DataFrame,
+        pd.DataFrame,
+        list[float],
+        BacktestConfig,
+        int,
+        dict[str, Any] | None,
+    ],
+) -> dict[str, Any]:
+    """
+    Top-level picklable worker: runs independent R:R sweep (1.0–10.0) for a
+    single (strategy_id, symbol, timeframe) slice.
+    """
+    (
+        sid,
+        s_name,
+        s_color,
+        symbol,
+        timeframe,
+        slice_trades,
+        slice_setups,
+        rr_list,
+        config,
+        min_trades,
+        best_params,
+    ) = task
+
+    total_setups = len(slice_setups)
+    active_cnt = int((slice_setups["status"] == "active").sum()) if total_setups > 0 else 0
+    canceled_cnt = (
+        int((slice_setups["status"] == "CANCELED_SL_BREACHED").sum())
+        if total_setups > 0
+        else 0
+    )
+    fill_rate = round((active_cnt / total_setups) * 100.0, 2) if total_setups > 0 else 0.0
+
+    if slice_trades.empty:
+        return {
+            "strategy_id": sid,
+            "strategy_name": s_name,
+            "strategy_color": s_color,
+            "symbol": symbol,
+            "timeframe": timeframe,
+            "total_setups": total_setups,
+            "canceled_sl_breached": canceled_cnt,
+            "triggered_trades": 0,
+            "fill_rate_pct": fill_rate,
+            "optimal_rr": 2.0,
+            "win_rate_pct": 0.0,
+            "avg_max_rr": 0.0,
+            "net_profit_r": 0.0,
+            "expectancy_r": 0.0,
+            "profit_factor": 0.0,
+            "max_drawdown_r": 0.0,
+            "best_params": best_params,
+        }
+
+    sweep_rows: list[dict] = []
+    for rr in rr_list:
+        evaluated = evaluate_fixed_rr_on_trades(
+            slice_trades, target_rr=rr, fee_rate=config.fee_rate
+        )
+        m = compute_metrics(
+            evaluated,
+            initial_capital=config.initial_capital,
+            risk_per_trade=config.risk_per_trade,
+        )
+        sweep_rows.append({"rr_target": float(rr), **m})
+
+    sweep_df = pd.DataFrame(sweep_rows)
+    eligible = sweep_df[sweep_df["total_trades"] >= min_trades]
+    if eligible.empty:
+        eligible = sweep_df[sweep_df["total_trades"] > 0]
+
+    best = eligible.sort_values(
+        by=["net_r_total", "expectancy_r", "win_rate_pct"],
+        ascending=[False, False, False],
+    ).iloc[0]
+
+    return {
+        "strategy_id": sid,
+        "strategy_name": s_name,
+        "strategy_color": s_color,
+        "symbol": symbol,
+        "timeframe": timeframe,
+        "total_setups": total_setups,
+        "canceled_sl_breached": canceled_cnt,
+        "triggered_trades": int(best["total_trades"]),
+        "fill_rate_pct": fill_rate,
+        "optimal_rr": float(best["rr_target"]),
+        "win_rate_pct": float(best["win_rate_pct"]),
+        "avg_max_rr": float(best["avg_max_rr"]),
+        "net_profit_r": float(best["net_r_total"]),
+        "expectancy_r": float(best["expectancy_r"]),
+        "profit_factor": float(best["profit_factor"]),
+        "max_drawdown_r": float(best["max_drawdown_r"]),
+        "best_params": best_params,
+    }
+
+
+def optimize_granular_matrix(
+    active_trades: pd.DataFrame,
+    setups_df: pd.DataFrame,
+    strategies_meta: dict[str, dict[str, Any]],
+    chart_keys: list[tuple[str, str]],
+    config: BacktestConfig,
+    rr_grid: Iterable[float] = DEFAULT_RR_GRID,
+    min_trades: int = 1,
+    parallel: bool = True,
+    best_params_by_strategy: dict[str, dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """
+    Compute independent R:R optimization for every (strategy_id, symbol, timeframe)
+    combination (S × N × M) in parallel via ProcessPoolExecutor.
+    """
+    rr_list = list(rr_grid)
+    tasks = []
+    for sid, meta in strategies_meta.items():
+        s_name = meta.get("name", sid)
+        s_color = meta.get("color", "#3b82f6")
+        bp = (best_params_by_strategy or {}).get(sid)
+        for sym, tf in chart_keys:
+            if not active_trades.empty:
+                t_slice = active_trades[
+                    (active_trades["strategy_id"] == sid)
+                    & (active_trades["symbol"] == sym)
+                    & (active_trades["timeframe"] == tf)
+                ].copy()
+            else:
+                t_slice = pd.DataFrame()
+
+            if not setups_df.empty:
+                s_slice = setups_df[
+                    (setups_df["strategy_id"] == sid)
+                    & (setups_df["symbol"] == sym)
+                    & (setups_df["timeframe"] == tf)
+                ].copy()
+            else:
+                s_slice = pd.DataFrame()
+
+            tasks.append(
+                (
+                    sid,
+                    s_name,
+                    s_color,
+                    sym,
+                    tf,
+                    t_slice,
+                    s_slice,
+                    rr_list,
+                    config,
+                    min_trades,
+                    bp,
+                )
+            )
+
+    if not tasks:
+        return []
+
+    if parallel and len(tasks) >= 4 and len(active_trades) >= 40:
+        workers = min(len(tasks), os.cpu_count() or 1)
+        with ProcessPoolExecutor(max_workers=workers) as executor:
+            records = list(executor.map(_optimize_granular_slice_worker, tasks))
+    else:
+        records = [_optimize_granular_slice_worker(t) for t in tasks]
+
+    records.sort(
+        key=lambda r: (r["net_profit_r"], r["expectancy_r"], r["win_rate_pct"]),
+        reverse=True,
+    )
+    return records
+
+
 def _sample_auto_tune_combos(
     baseline_params: dict[str, Any],
     max_combos: int = 60,

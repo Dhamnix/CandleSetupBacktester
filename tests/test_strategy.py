@@ -255,6 +255,15 @@ class TestAgnosticEngineAndServer(unittest.TestCase):
         payload = res_run.json()
         self.assertIn("strategies", payload)
         self.assertIn("optimization_summary", payload)
+        self.assertIn("granular_matrix", payload)
+        self.assertEqual(len(payload["granular_matrix"]), 4)
+        gm0 = payload["granular_matrix"][0]
+        for key in (
+            "strategy_id", "symbol", "timeframe", "triggered_trades",
+            "fill_rate_pct", "optimal_rr", "win_rate_pct", "avg_max_rr",
+            "net_profit_r", "expectancy_r", "profit_factor", "max_drawdown_r",
+        ):
+            self.assertIn(key, gm0)
         self.assertIsNotNone(payload["optimization_summary"]["winner"])
         self.assertEqual(len(payload["optimization_summary"]["leaderboard"]), 4)
 

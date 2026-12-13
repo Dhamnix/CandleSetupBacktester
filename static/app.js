@@ -42,9 +42,27 @@ const TRANSLATIONS = {
     quickRunBtn: "Quick Run Default (BTC/ETH/SOL • 1h/4h)",
     tabLeaderboard: "Strategy Leaderboard & Matrix",
     tabMfe: "Max R:R & Expectancy Curves",
-    tabHeatmap: "Asset & Timeframe Heatmap",
+    tabHeatmap: "Strategy × Coin × TF Matrix",
     tabMl: "ML Insights & Feature Importance",
     tabTrades: "Trade Log Explorer",
+    gmTitle: "Granular Matrix (Strategy × Coin × TF)",
+    gmSortBy: "Sort By:",
+    sortNetProfit: "Net Profit (R)",
+    sortOptRR: "Optimal R:R",
+    sortWinRate: "Win Rate %",
+    sortAvgMfe: "Avg Max R:R",
+    sortExpectancy: "Expectancy R",
+    minTrades0: "Min Trades: All (≥0)",
+    minTrades3: "Min Trades: ≥ 3",
+    minTrades5: "Min Trades: ≥ 5",
+    minTrades10: "Min Trades: ≥ 10",
+    minTrades20: "Min Trades: ≥ 20",
+    gmProfitableOnly: "Profitable Only (Net > 0)",
+    exportMatrixCsv: "Export Matrix CSV",
+    optAllSymbols: "All Coins",
+    optAllTfs: "All TFs",
+    thTradesFill: "Trades (Fill %)",
+    thMaxDDR: "Max DD (R)",
     leaderboardTitle: "Global Strategy Leaderboard (Ranked by Net Profit R & Expectancy)",
     leaderboardSub: "Independent Bankrolls • Optimal R:R (1.0–10.0)",
     mlTitleDefault: "Walk-Forward ML Comparison",
@@ -154,9 +172,27 @@ const TRANSLATIONS = {
     quickRunBtn: "اجرای سریع پیش‌فرض (BTC/ETH/SOL • 1h/4h)",
     tabLeaderboard: "جدول رتبه‌بندی و ماتریس استراتژی‌ها",
     tabMfe: "توزیع Max R:R و منحنی امید ریاضی",
-    tabHeatmap: "نقشه حرارتی دارایی و تایم‌فریم",
+    tabHeatmap: "ماتریس استراتژی × ارز × تایم‌فریم",
     tabMl: "تحلیل ML و اهمیت ویژگی‌ها",
     tabTrades: "کاوشگر معاملات و خروجی",
+    gmTitle: "ماتریس جامع (استراتژی × ارز × تایم‌فریم)",
+    gmSortBy: "مرتب‌سازی:",
+    sortNetProfit: "سود خالص (R)",
+    sortOptRR: "R:R بهینه",
+    sortWinRate: "وین‌ریت %",
+    sortAvgMfe: "میانگین Max R:R",
+    sortExpectancy: "امید ریاضی",
+    minTrades0: "حداقل معامله: همه (≥۰)",
+    minTrades3: "حداقل معامله: ≥ ۳",
+    minTrades5: "حداقل معامله: ≥ ۵",
+    minTrades10: "حداقل معامله: ≥ ۱۰",
+    minTrades20: "حداقل معامله: ≥ ۲۰",
+    gmProfitableOnly: "فقط سودده‌ها (Net > 0)",
+    exportMatrixCsv: "خروجی CSV ماتریس",
+    optAllSymbols: "همه ارزها",
+    optAllTfs: "همه تایم‌فریم‌ها",
+    thTradesFill: "معاملات (نرخ پر شدن)",
+    thMaxDDR: "حداکثر افت (R)",
     leaderboardTitle: "رتبه‌بندی جامع استراتژی‌ها (بر اساس سود خالص R و امید ریاضی)",
     leaderboardSub: "سرمایه مستقل برای هر استراتژی • R:R بهینه (۱.۰ تا ۱۰.۰)",
     mlTitleDefault: "مقایسه یادگیری ماشین Walk-Forward",
@@ -246,6 +282,9 @@ let discoveredStrategies = [];
 let lastPayload = null;
 let lastTradeLog = [];
 let activeStrategyFilter = "all";
+let gmSortCol = "net_profit_r";
+let gmSortDir = "desc";
+let lastFilteredMatrix = [];
 
 function t(key) {
   return (TRANSLATIONS[currentLang] && TRANSLATIONS[currentLang][key]) || TRANSLATIONS.en[key] || key;
@@ -298,6 +337,7 @@ function applyLanguage(lang) {
     renderScorecardGrid(lastPayload);
     renderFilterPillBar(lastPayload);
     populateTradeSetupFilter(lastPayload);
+    populateGranularFilters(lastPayload);
     renderFilteredViews(lastPayload);
   }
 }
@@ -510,6 +550,37 @@ function setupControls() {
     document.getElementById(id).addEventListener("input", renderTradeTable);
   });
 
+  document.querySelectorAll(".gm-sort-pill").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      const col = pill.dataset.sort;
+      if (gmSortCol === col) {
+        gmSortDir = gmSortDir === "desc" ? "asc" : "desc";
+      } else {
+        gmSortCol = col;
+        gmSortDir = "desc";
+      }
+      renderGranularMatrix();
+    });
+  });
+
+  document.querySelectorAll("#granularTable th.sortable").forEach((th) => {
+    th.addEventListener("click", () => {
+      const col = th.dataset.sort;
+      if (gmSortCol === col) {
+        gmSortDir = gmSortDir === "desc" ? "asc" : "desc";
+      } else {
+        gmSortCol = col;
+        gmSortDir = "desc";
+      }
+      renderGranularMatrix();
+    });
+  });
+
+  ["gmFilterStrategy", "gmFilterSymbol", "gmFilterTf", "gmMinTrades", "gmProfitableOnly"].forEach((id) => {
+    document.getElementById(id).addEventListener("change", renderGranularMatrix);
+  });
+
+  document.getElementById("exportMatrixCsvBtn").addEventListener("click", downloadMatrixCSV);
   document.getElementById("downloadCsvBtn").addEventListener("click", downloadCSV);
   document.getElementById("topExportBtn").addEventListener("click", downloadCSV);
   document.getElementById("quickRunBtn").addEventListener("click", () => {
@@ -643,6 +714,7 @@ document.getElementById("backtestForm").addEventListener("submit", async (e) => 
     renderScorecardGrid(data);
     renderFilterPillBar(data);
     populateTradeSetupFilter(data);
+    populateGranularFilters(data);
     renderFilteredViews(data);
   } catch (err) {
     errBanner.textContent = `Error: ${err.message}`;
@@ -1045,7 +1117,117 @@ function renderFilteredViews(data) {
 
   document.getElementById("filterSetup").value =
     activeStrategyFilter === "all" ? "" : activeStrategyFilter;
+  const gmStratSel = document.getElementById("gmFilterStrategy");
+  if (gmStratSel) {
+    gmStratSel.value = activeStrategyFilter === "all" ? "" : activeStrategyFilter;
+  }
+  renderGranularMatrix();
   renderTradeTable();
+}
+
+function populateGranularFilters(data) {
+  const rows = data.granular_matrix || [];
+  const stratSel = document.getElementById("gmFilterStrategy");
+  const symSel = document.getElementById("gmFilterSymbol");
+  const tfSel = document.getElementById("gmFilterTf");
+
+  const stratOpts = Object.values(data.strategies).map(
+    (s) => `<option value="${s.strategy_id}">${stratDisplayName(s.strategy_id, s.name)}</option>`
+  );
+  stratSel.innerHTML = `<option value="">${t("optAllStrategies")}</option>${stratOpts.join("")}`;
+
+  const syms = Array.from(new Set(rows.map((r) => r.symbol))).sort();
+  symSel.innerHTML = `<option value="">${t("optAllSymbols")}</option>${syms.map((s) => `<option value="${s}">${s}</option>`).join("")}`;
+
+  const tfs = Array.from(new Set(rows.map((r) => r.timeframe)));
+  tfSel.innerHTML = `<option value="">${t("optAllTfs")}</option>${tfs.map((tf) => `<option value="${tf}">${tf}</option>`).join("")}`;
+}
+
+function renderGranularMatrix() {
+  if (!lastPayload) return;
+  const rows = lastPayload.granular_matrix || [];
+  const sFilter = document.getElementById("gmFilterStrategy").value;
+  const symFilter = document.getElementById("gmFilterSymbol").value;
+  const tfFilter = document.getElementById("gmFilterTf").value;
+  const minTrades = parseInt(document.getElementById("gmMinTrades").value || "0", 10);
+  const profOnly = document.getElementById("gmProfitableOnly").checked;
+
+  let filtered = rows.filter(
+    (r) =>
+      (!sFilter || r.strategy_id === sFilter) &&
+      (!symFilter || r.symbol === symFilter) &&
+      (!tfFilter || r.timeframe === tfFilter) &&
+      r.triggered_trades >= minTrades &&
+      (!profOnly || r.net_profit_r > 0)
+  );
+
+  filtered = filtered.slice().sort((a, b) => {
+    const va = a[gmSortCol];
+    const vb = b[gmSortCol];
+    if (typeof va === "string" && typeof vb === "string") {
+      return gmSortDir === "asc" ? va.localeCompare(vb) : vb.localeCompare(va);
+    }
+    return gmSortDir === "asc" ? (va ?? 0) - (vb ?? 0) : (vb ?? 0) - (va ?? 0);
+  });
+
+  lastFilteredMatrix = filtered;
+  document.getElementById("gmCountBadge").textContent = `${filtered.length} / ${rows.length}`;
+
+  const arrow = gmSortDir === "desc" ? "▼" : "▲";
+  document.querySelectorAll(".gm-sort-pill").forEach((pill) => {
+    const isAct = pill.dataset.sort === gmSortCol;
+    pill.classList.toggle("active", isAct);
+    const baseTxt = t(pill.getAttribute("data-i18n"));
+    pill.textContent = isAct ? `${baseTxt} ${arrow}` : baseTxt;
+  });
+
+  document.querySelectorAll("#granularTable th.sortable").forEach((th) => {
+    const key = th.getAttribute("data-i18n");
+    const baseTxt = t(key);
+    th.textContent = th.dataset.sort === gmSortCol ? `${baseTxt} ${arrow}` : baseTxt;
+  });
+
+  document.querySelector("#granularTable tbody").innerHTML = filtered
+    .map((r) => {
+      const dName = stratDisplayName(r.strategy_id, r.strategy_name);
+      const netCls = r.net_profit_r >= 0 ? "win-txt" : "loss-txt";
+      const expCls = r.expectancy_r >= 0 ? "win-txt" : "loss-txt";
+      return `<tr>
+        <td>${strategyBadgeHtml(dName, r.strategy_color)}</td>
+        <td><b>${r.symbol}</b></td>
+        <td>${r.timeframe}</td>
+        <td>${r.triggered_trades} <small style="color:#8b949e;">(${r.fill_rate_pct}%)</small></td>
+        <td><b>${r.optimal_rr}R</b></td>
+        <td>${r.win_rate_pct}%</td>
+        <td>${r.avg_max_rr}R</td>
+        <td class="${expCls}">${r.expectancy_r >= 0 ? "+" : ""}${r.expectancy_r}R</td>
+        <td>${r.profit_factor}</td>
+        <td>-${r.max_drawdown_r}R</td>
+        <td class="${netCls}">${r.net_profit_r >= 0 ? "+" : ""}${r.net_profit_r}R</td>
+      </tr>`;
+    })
+    .join("");
+}
+
+function downloadMatrixCSV() {
+  if (!lastFilteredMatrix.length) return;
+  const cols = [
+    "strategy_id", "strategy_name", "symbol", "timeframe",
+    "total_setups", "canceled_sl_breached", "triggered_trades", "fill_rate_pct",
+    "optimal_rr", "win_rate_pct", "avg_max_rr", "expectancy_r",
+    "profit_factor", "max_drawdown_r", "net_profit_r",
+  ];
+  const rows = [
+    cols.join(","),
+    ...lastFilteredMatrix.map((r) => cols.map((c) => JSON.stringify(r[c] ?? "")).join(",")),
+  ];
+  const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "granular_matrix.csv";
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 function renderTradeTable() {

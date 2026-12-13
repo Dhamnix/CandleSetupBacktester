@@ -190,7 +190,7 @@
           <nav class="tabs">
             <button class="tab-btn active" data-tab="tabSetups" data-i18n="tabLeaderboard">Strategy Leaderboard &amp; Matrix</button>
             <button class="tab-btn" data-tab="tabMfe" data-i18n="tabMfe">Max R:R &amp; Expectancy Curves</button>
-            <button class="tab-btn" data-tab="tabHeatmap" data-i18n="tabHeatmap">Asset &amp; Timeframe Heatmap</button>
+            <button class="tab-btn" data-tab="tabHeatmap" data-i18n="tabHeatmap">Strategy × Coin × TF Matrix</button>
             <button class="tab-btn" data-tab="tabMl" data-i18n="tabMl">ML Insights &amp; Feature Importance</button>
             <button class="tab-btn" data-tab="tabTrades" data-i18n="tabTrades">Trade Log Explorer</button>
           </nav>
@@ -239,6 +239,63 @@
           </section>
 
           <section id="tabHeatmap" class="tab-panel">
+            <div class="card">
+              <div class="card-head">
+                <h3 data-i18n="gmTitle">Granular Matrix (Strategy × Coin × TF)</h3>
+                <span id="gmCountBadge" class="card-sub ltr-num">0 Combinations</span>
+              </div>
+
+              <div class="gm-sort-bar" id="gmSortPills">
+                <span class="filter-label" data-i18n="gmSortBy">Sort By:</span>
+                <button type="button" class="gm-sort-pill active" data-sort="net_profit_r" data-i18n="sortNetProfit">Net Profit (R) ▼</button>
+                <button type="button" class="gm-sort-pill" data-sort="optimal_rr" data-i18n="sortOptRR">Optimal R:R</button>
+                <button type="button" class="gm-sort-pill" data-sort="win_rate_pct" data-i18n="sortWinRate">Win Rate %</button>
+                <button type="button" class="gm-sort-pill" data-sort="avg_max_rr" data-i18n="sortAvgMfe">Avg Max R:R</button>
+                <button type="button" class="gm-sort-pill" data-sort="expectancy_r" data-i18n="sortExpectancy">Expectancy R</button>
+              </div>
+
+              <div class="trade-toolbar">
+                <div class="trade-filters">
+                  <select id="gmFilterStrategy"></select>
+                  <select id="gmFilterSymbol"></select>
+                  <select id="gmFilterTf"></select>
+                  <select id="gmMinTrades">
+                    <option value="0" data-i18n="minTrades0">Min Trades: All (≥0)</option>
+                    <option value="3" data-i18n="minTrades3">Min Trades: ≥ 3</option>
+                    <option value="5" data-i18n="minTrades5">Min Trades: ≥ 5</option>
+                    <option value="10" data-i18n="minTrades10">Min Trades: ≥ 10</option>
+                    <option value="20" data-i18n="minTrades20">Min Trades: ≥ 20</option>
+                  </select>
+                  <label class="gm-profit-toggle">
+                    <input type="checkbox" id="gmProfitableOnly" />
+                    <span data-i18n="gmProfitableOnly">Profitable Only (Net &gt; 0)</span>
+                  </label>
+                </div>
+                <button type="button" id="exportMatrixCsvBtn" class="btn-export" data-i18n="exportMatrixCsv">Export Matrix CSV</button>
+              </div>
+
+              <div class="table-wrap tall">
+                <table id="granularTable">
+                  <thead>
+                    <tr>
+                      <th class="sortable" data-sort="strategy_name" data-i18n="thStrategy">Strategy</th>
+                      <th class="sortable" data-sort="symbol" data-i18n="thSymbol">Symbol</th>
+                      <th class="sortable" data-sort="timeframe" data-i18n="thTF">TF</th>
+                      <th class="sortable" data-sort="triggered_trades" data-i18n="thTradesFill">Trades (Fill %)</th>
+                      <th class="sortable" data-sort="optimal_rr" data-i18n="thOptRR">Opt R:R</th>
+                      <th class="sortable" data-sort="win_rate_pct" data-i18n="thWinRate">Win %</th>
+                      <th class="sortable" data-sort="avg_max_rr" data-i18n="thAvgMaxRR">Avg Max R:R</th>
+                      <th class="sortable" data-sort="expectancy_r" data-i18n="thExpectancy">Expectancy</th>
+                      <th class="sortable" data-sort="profit_factor" data-i18n="thPF">Profit Factor</th>
+                      <th class="sortable" data-sort="max_drawdown_r" data-i18n="thMaxDDR">Max DD (R)</th>
+                      <th class="sortable" data-sort="net_profit_r" data-i18n="thNetR">Net R</th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+
             <div class="grid-2">
               <div class="card"><div id="heatmapChart" class="chart-box"></div></div>
               <div class="card"><div id="equityChart" class="chart-box"></div></div>

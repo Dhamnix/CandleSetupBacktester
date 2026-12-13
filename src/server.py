@@ -43,6 +43,7 @@ from src.ml_pipeline import MLPipelineResult, run_per_strategy_walk_forward_ml
 from src.optimizer import (
     auto_tune_strategies,
     compute_final_optimization_summary,
+    optimize_granular_matrix,
     optimize_strategies,
 )
 from src.strategy_registry import discover_strategies, list_strategies_metadata
@@ -262,6 +263,16 @@ def _execute_pipeline_core(
         strategies_meta=strategies_meta,
         best_params_by_strategy=best_params_by_strategy,
     )
+    granular_matrix = optimize_granular_matrix(
+        active_trades=active_trades,
+        setups_df=setups_df,
+        strategies_meta=strategies_meta,
+        chart_keys=sorted(raw_charts.keys()),
+        config=bt_cfg,
+        min_trades=1,
+        parallel=True,
+        best_params_by_strategy=best_params_by_strategy,
+    )
 
     opt_rr_map = {sid: optimal_by_strategy[sid]["rr_target"] for sid in selected_sids}
     evaluated = evaluate_fixed_rr_on_trades(
@@ -452,6 +463,7 @@ def _execute_pipeline_core(
     return {
         "strategies": strategies_payload,
         "optimization_summary": optimization_summary,
+        "granular_matrix": granular_matrix,
         "auto_tuned": auto_tune,
         "mfe_bin_labels": MFE_BIN_LABELS,
         "trade_log": trade_log,
