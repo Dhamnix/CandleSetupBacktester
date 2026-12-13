@@ -127,7 +127,7 @@ const TRANSLATIONS = {
     chartEquitySingle: "Raw vs. ML-Filtered OOS Equity",
     chartFeatImp: "Top ML Feature Importances",
     summaryFmt: (s, c, t, d) => `${s} Strategies • ${c} Assets • ${t} Timeframes • ${d} Days`,
-    execFmt: (e) => `⚡ ${e.elapsed_seconds}s • ${e.charts_count} Charts • ${e.strategies_count} Strategies • ${e.cpu_cores} Cores`,
+    execFmt: (e) => `${e.elapsed_seconds}s • ${e.charts_count} Charts • ${e.strategies_count} Strategies • ${e.cpu_cores} Cores`,
   },
   fa: {
     brandSub: "فیلتر مومنتوم و ستاپ کندلی | Dhamnix",
@@ -257,7 +257,7 @@ const TRANSLATIONS = {
     chartEquitySingle: "منحنی سرمایه خام در برابر فیلتر ML",
     chartFeatImp: "مهم‌ترین ویژگی‌های مدل یادگیری ماشین",
     summaryFmt: (s, c, t, d) => `${s} استراتژی • ${c} دارایی • ${t} تایم‌فریم • ${d} روز`,
-    execFmt: (e) => `⚡ ${e.elapsed_seconds} ثانیه • ${e.charts_count} چارت • ${e.strategies_count} استراتژی • ${e.cpu_cores} هسته`,
+    execFmt: (e) => `${e.elapsed_seconds} ثانیه • ${e.charts_count} چارت • ${e.strategies_count} استراتژی • ${e.cpu_cores} هسته`,
   },
 };
 
@@ -271,10 +271,19 @@ const STRATEGY_NAME_FA = {
 const DARK_LAYOUT = {
   paper_bgcolor: "rgba(0,0,0,0)",
   plot_bgcolor: "rgba(0,0,0,0)",
-  font: { color: "#e2e8f0", family: "JetBrains Mono, monospace", size: 11 },
-  xaxis: { gridcolor: "rgba(255,255,255,0.05)", zerolinecolor: "rgba(255,255,255,0.08)" },
-  yaxis: { gridcolor: "rgba(255,255,255,0.05)", zerolinecolor: "rgba(255,255,255,0.08)" },
-  margin: { t: 44, r: 20, b: 50, l: 55 },
+  font: { color: "#9ca3af", family: "Inter, sans-serif", size: 11.5 },
+  title: { font: { color: "#e6e8ec", size: 13.5, family: "Inter, sans-serif" } },
+  xaxis: {
+    gridcolor: "rgba(255,255,255,0.04)",
+    zerolinecolor: "rgba(255,255,255,0.08)",
+    tickfont: { family: "JetBrains Mono, monospace", size: 10.5 },
+  },
+  yaxis: {
+    gridcolor: "rgba(255,255,255,0.04)",
+    zerolinecolor: "rgba(255,255,255,0.08)",
+    tickfont: { family: "JetBrains Mono, monospace", size: 10.5 },
+  },
+  margin: { t: 44, r: 20, b: 48, l: 55 },
 };
 
 let currentLang = localStorage.getItem("candle_lang") === "fa" ? "fa" : "en";
@@ -351,7 +360,7 @@ function hexToRgba(hex, alpha) {
 }
 
 function strategyBadgeHtml(name, color) {
-  return `<span class="badge" style="background:${hexToRgba(color, 0.16)};color:${color};border:1px solid ${hexToRgba(color, 0.4)};">${name}</span>`;
+  return `<span class="strat-inline"><span class="strat-color-dot" style="background:${color};"></span><span>${name}</span></span>`;
 }
 
 async function initConfig() {
@@ -736,16 +745,15 @@ function renderVerdictBanner(data) {
 
   const pillsHtml = Object.entries(s.per_strategy_best_rr)
     .map(([sid, item]) => {
-      const isWin = winner && winner.strategy_id === sid;
       const dName = stratDisplayName(sid, item.label);
-      return `<span class="verdict-pill" style="background:${hexToRgba(item.color, 0.14)};color:${item.color};border-color:${hexToRgba(item.color, 0.4)};">${isWin ? "🏆 " : ""}${dName}: <b class="ltr-num">${item.best_rr}R</b></span>`;
+      return `<span class="verdict-pill"><span class="strat-color-dot" style="background:${item.color};"></span><span>${dName}:</span><b class="ltr-num">${item.best_rr}R</b></span>`;
     })
     .join("");
 
   const winnerHtml = winner
     ? `<div class="verdict-stat">
         <span class="verdict-stat-label">${t("verdictWinner")}</span>
-        <span class="verdict-stat-val" style="color:${winner.color};font-size:17px;">🏆 ${stratDisplayName(winner.strategy_id, winner.name)}</span>
+        <span class="verdict-stat-val" style="font-size:16px;"><span class="strat-inline"><span class="strat-color-dot" style="background:${winner.color};"></span><span>${stratDisplayName(winner.strategy_id, winner.name)}</span></span></span>
         <span class="verdict-stat-sub ltr-num">Opt ${winner.rr_target}R • ${winner.net_r_total >= 0 ? "+" : ""}${winner.net_r_total}R (${winner.expectancy_r >= 0 ? "+" : ""}${winner.expectancy_r}R/trade)</span>
         ${winner.best_params ? `<button type="button" id="applyBestParamsBtn" class="btn-apply-params">${t("applyBestParams")}</button>` : ""}
       </div>`
@@ -791,15 +799,15 @@ function renderScorecardGrid(data) {
         m.ml_boost_pct !== null && m.ml_boost_pct !== undefined
           ? `${m.ml_boost_pct >= 0 ? "+" : ""}${m.ml_boost_pct}%`
           : "N/A";
-      const netColor = m.net_r_total >= 0 ? "#10b981" : "#ef4444";
-      const expColor = m.expectancy_r >= 0 ? "#10b981" : "#ef4444";
-      const rankBadge = entry.rank === 1 ? "🏆 #1" : `#${entry.rank}`;
+      const netColor = m.net_r_total >= 0 ? "var(--pos)" : "var(--neg)";
+      const expColor = m.expectancy_r >= 0 ? "var(--pos)" : "var(--neg)";
+      const rankTag = `<span class="rank-tag ${entry.rank === 1 ? "top" : ""}">#${entry.rank}</span>`;
 
       return `
-      <div class="strat-card" style="border-top: 3px solid ${s.color};">
+      <div class="strat-card">
         <div class="strat-card-head">
-          ${strategyBadgeHtml(`${rankBadge} ${dName}`, s.color)}
-          <span class="strat-opt-rr">Opt ${m.rr_target}R</span>
+          <span class="strat-name-wrap"><span class="strat-color-dot" style="background:${s.color};"></span><span>${dName}</span>${rankTag}</span>
+          <span class="strat-opt-rr">${m.rr_target}R</span>
         </div>
         <div class="strat-metrics">
           <div class="sm-item">
@@ -840,7 +848,7 @@ function renderFilterPillBar(data) {
     `<button type="button" class="strat-pill ${activeStrategyFilter === "all" ? "active" : ""}" data-strategy="all">${t("allStrategiesPill")} (${leaderboard.length})</button>`,
     ...leaderboard.map(
       (entry) =>
-        `<button type="button" class="strat-pill ${activeStrategyFilter === entry.strategy_id ? "active" : ""}" data-strategy="${entry.strategy_id}" style="border-color:${hexToRgba(entry.color, 0.35)};">${stratDisplayName(entry.strategy_id, entry.name)}</button>`
+        `<button type="button" class="strat-pill ${activeStrategyFilter === entry.strategy_id ? "active" : ""}" data-strategy="${entry.strategy_id}"><span class="strat-color-dot" style="background:${entry.color};"></span><span>${stratDisplayName(entry.strategy_id, entry.name)}</span></button>`
     ),
   ];
   bar.innerHTML = `<span class="filter-label">${t("activeView")}</span>${pills.join("")}`;
@@ -874,22 +882,21 @@ function renderFilteredViews(data) {
   // 1. Leaderboard Table & Bar Charts
   document.querySelector("#setupTable tbody").innerHTML = filteredBoard
     .map((r) => {
-      const rankStr = r.rank === 1 ? "🏆 #1" : `#${r.rank}`;
       const dName = stratDisplayName(r.strategy_id, r.name);
       return `<tr>
-        <td><b>${rankStr}</b></td>
+        <td><span class="rank-tag ${r.rank === 1 ? "top" : ""}">#${r.rank}</span></td>
         <td>${strategyBadgeHtml(dName, r.color)}</td>
-        <td>${r.total_setups}</td>
-        <td>${r.canceled_sl_breached ?? 0}</td>
-        <td>${r.trigger_fill_rate_pct}%</td>
-        <td>${r.total_trades}</td>
-        <td><b>${r.rr_target}R</b></td>
-        <td>${r.win_rate_pct}%</td>
-        <td>${r.avg_max_rr}R</td>
-        <td>${r.median_max_rr}R</td>
-        <td style="color:${r.expectancy_r >= 0 ? "#10b981" : "#ef4444"}">${r.expectancy_r >= 0 ? "+" : ""}${r.expectancy_r}R</td>
-        <td>${r.profit_factor}</td>
-        <td style="color:${r.net_r_total >= 0 ? "#10b981" : "#ef4444"}">${r.net_r_total >= 0 ? "+" : ""}${r.net_r_total}R</td>
+        <td class="num-cell">${r.total_setups}</td>
+        <td class="num-cell">${r.canceled_sl_breached ?? 0}</td>
+        <td class="num-cell">${r.trigger_fill_rate_pct}%</td>
+        <td class="num-cell">${r.total_trades}</td>
+        <td class="num-cell"><b>${r.rr_target}R</b></td>
+        <td class="num-cell">${r.win_rate_pct}%</td>
+        <td class="num-cell">${r.avg_max_rr}R</td>
+        <td class="num-cell">${r.median_max_rr}R</td>
+        <td class="${r.expectancy_r >= 0 ? "win-txt" : "loss-txt"}">${r.expectancy_r >= 0 ? "+" : ""}${r.expectancy_r}R</td>
+        <td class="num-cell">${r.profit_factor}</td>
+        <td class="${r.net_r_total >= 0 ? "win-txt" : "loss-txt"}">${r.net_r_total >= 0 ? "+" : ""}${r.net_r_total}R</td>
       </tr>`;
     })
     .join("");
@@ -1075,15 +1082,15 @@ function renderFilteredViews(data) {
   document.querySelector("#mlTable tbody").innerHTML = mlRows
     .map(
       (r) => `<tr>
-      <td>${strategyBadgeHtml(r.stratName, r.stratColor)} <b style="margin-inline-start:6px;">${r.strategy}</b></td>
-      <td>${r.total_trades}</td>
-      <td>${r.win_rate_pct}%</td>
-      <td>${r.avg_max_rr}R</td>
-      <td style="color:${r.expectancy_r >= 0 ? "#10b981" : "#ef4444"}">${r.expectancy_r >= 0 ? "+" : ""}${r.expectancy_r}R</td>
-      <td>${r.profit_factor}</td>
-      <td>${r.max_drawdown_pct}%</td>
-      <td>${r.net_r_total >= 0 ? "+" : ""}${r.net_r_total}R</td>
-      <td>${r.net_return_pct >= 0 ? "+" : ""}${r.net_return_pct}%</td>
+      <td>${strategyBadgeHtml(r.stratName, r.stratColor)} <span style="color:var(--text-secondary);margin-inline-start:6px;">${r.strategy}</span></td>
+      <td class="num-cell">${r.total_trades}</td>
+      <td class="num-cell">${r.win_rate_pct}%</td>
+      <td class="num-cell">${r.avg_max_rr}R</td>
+      <td class="${r.expectancy_r >= 0 ? "win-txt" : "loss-txt"}">${r.expectancy_r >= 0 ? "+" : ""}${r.expectancy_r}R</td>
+      <td class="num-cell">${r.profit_factor}</td>
+      <td class="num-cell">${r.max_drawdown_pct}%</td>
+      <td class="${r.net_r_total >= 0 ? "win-txt" : "loss-txt"}">${r.net_r_total >= 0 ? "+" : ""}${r.net_r_total}R</td>
+      <td class="num-cell">${r.net_return_pct >= 0 ? "+" : ""}${r.net_return_pct}%</td>
     </tr>`
     )
     .join("");
@@ -1195,14 +1202,14 @@ function renderGranularMatrix() {
       return `<tr>
         <td>${strategyBadgeHtml(dName, r.strategy_color)}</td>
         <td><b>${r.symbol}</b></td>
-        <td>${r.timeframe}</td>
-        <td>${r.triggered_trades} <small style="color:#8b949e;">(${r.fill_rate_pct}%)</small></td>
-        <td><b>${r.optimal_rr}R</b></td>
-        <td>${r.win_rate_pct}%</td>
-        <td>${r.avg_max_rr}R</td>
+        <td class="num-cell">${r.timeframe}</td>
+        <td class="num-cell">${r.triggered_trades} <small style="color:var(--muted);">(${r.fill_rate_pct}%)</small></td>
+        <td class="num-cell"><b>${r.optimal_rr}R</b></td>
+        <td class="num-cell">${r.win_rate_pct}%</td>
+        <td class="num-cell">${r.avg_max_rr}R</td>
         <td class="${expCls}">${r.expectancy_r >= 0 ? "+" : ""}${r.expectancy_r}R</td>
-        <td>${r.profit_factor}</td>
-        <td>-${r.max_drawdown_r}R</td>
+        <td class="num-cell">${r.profit_factor}</td>
+        <td class="num-cell">-${r.max_drawdown_r}R</td>
         <td class="${netCls}">${r.net_profit_r >= 0 ? "+" : ""}${r.net_profit_r}R</td>
       </tr>`;
     })
@@ -1245,16 +1252,16 @@ function renderTradeTable() {
   document.querySelector("#tradeTable tbody").innerHTML = filtered
     .map(
       (r) => `<tr>
-      <td>${r.entry_time}</td>
+      <td class="num-cell">${r.entry_time}</td>
       <td><b>${r.symbol}</b></td>
-      <td>${r.timeframe}</td>
+      <td class="num-cell">${r.timeframe}</td>
       <td>${strategyBadgeHtml(stratDisplayName(r.strategy_id, r.strategy_name), r.color)}</td>
       <td class="${r.outcome === "WIN" ? "win-txt" : "loss-txt"}">${r.outcome}</td>
-      <td>${r.rr_target}R</td>
-      <td>${r.max_rr}R</td>
+      <td class="num-cell">${r.rr_target}R</td>
+      <td class="num-cell">${r.max_rr}R</td>
       <td class="${r.net_r >= 0 ? "win-txt" : "loss-txt"}">${r.net_r >= 0 ? "+" : ""}${r.net_r}R</td>
-      <td>${r.ml_prob !== null ? (r.ml_prob * 100).toFixed(1) + "%" : "—"}</td>
-      <td>${r.ml_pred_max_rr !== null ? r.ml_pred_max_rr + "R" : "—"}</td>
+      <td class="num-cell">${r.ml_prob !== null ? (r.ml_prob * 100).toFixed(1) + "%" : "—"}</td>
+      <td class="num-cell">${r.ml_pred_max_rr !== null ? r.ml_pred_max_rr + "R" : "—"}</td>
     </tr>`
     )
     .join("");
