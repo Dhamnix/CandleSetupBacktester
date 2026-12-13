@@ -1,7 +1,8 @@
 """
-Dual-Task Time-Series Machine Learning Pipeline (Classifier + Regressor).
-Trains 4 completely independent ML models (one per setup strategy) using
-TimeSeriesSplit with exit-time purging, parallelized via ProcessPoolExecutor.
+Strategy-agnostic Dual-Task Time-Series Machine Learning Pipeline
+(Classifier + Regressor). Dynamically discovers `mkt_*` and `feat_*` columns
+and trains one independent ML model per strategy using TimeSeriesSplit with
+exit-time purging, parallelized via ProcessPoolExecutor.
 """
 
 from __future__ import annotations
@@ -18,8 +19,7 @@ from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, roc_auc_score
 from sklearn.model_selection import TimeSeriesSplit
 
-from src.backtester import ML_FEATURE_COLUMNS, compute_metrics
-from src.strategy import SETUP_CATEGORIES
+from src.backtester import compute_metrics
 
 
 @dataclass
@@ -34,6 +34,13 @@ class MLPipelineResult:
     classifier_auc: float
     regressor_mae: float
     model_type: str
+
+
+def extract_feature_columns(df: pd.DataFrame) -> list[str]:
+    """Dynamically collect all `mkt_*` and strategy `feat_*` columns present."""
+    return sorted(
+        c for c in df.columns if c.startswith("mkt_") or c.startswith("feat_")
+    )
 
 
 def _build_models(
@@ -97,6 +104,7 @@ def run_walk_forward_ml(
     initial_capital: float = 10_000.0,
     risk_per_trade: float = 0.01,
     min_trades: int = 25,
+    feature_cols: list[str] | None = None,
 ) -> MLPipelineResult:
     """
     Train and evaluate dual-task ML models using chronological TimeSeriesSplit
@@ -110,7 +118,11 @@ def run_walk_forward_ml(
         )
 
     df = evaluated_trades.sort_values("entry_time").reset_index(drop=True).copy()
-    X = df[ML_FEATURE_COLUMNS].astype(np.float64)
+    feat_cols = feature_cols or extract_feature_columns(df)
+    if not feat_cols:
+        raise ValueError("No ML feature columns (mkt_* or feat_*) found in trades DataFrame.")
+
+    X = df[feat_cols].astype(np.float64)
     y_cls = df["target"].to_numpy(dtype=np.int64)
     y_reg = np.clip(df["max_rr"].to_numpy(dtype=np.float64), 0.0, 15.0)
 
@@ -187,12 +199,12 @@ def run_walk_forward_ml(
         final_clf.fit(X, y_cls)
         importances = final_clf.feature_importances_
     else:
-        importances = np.zeros(len(ML_FEATURE_COLUMNS), dtype=np.float64)
+        importances = np.zeros(len(feat_cols), dtype=np.float64)
 
     feat_imp_df = (
         pd.DataFrame(
             {
-                "feature": ML_FEATURE_COLUMNS,
+                "feature": feat_cols,
                 "importance": importances,
             }
         )
@@ -215,13 +227,13 @@ def run_walk_forward_ml(
 def _ml_single_strategy_worker(
     task: tuple[str, pd.DataFrame, str, int, tuple[float, ...], float, float, int],
 ) -> tuple[str, MLPipelineResult | None, str | None]:
-    """Top-level picklable worker training independent ML for one setup strategy."""
-    cat, sub_df, model_type, n_splits, thresholds, init_cap, risk_pt, min_trades = task
+    """Top-level picklable worker training independent ML for one strategy."""
+    sid, sub_df, model_type, n_splits, thresholds, init_cap, risk_pt, min_trades = task
     if len(sub_df) < min_trades:
         return (
-            cat,
+            sid,
             None,
-            f"{cat}: ML skipped ({len(sub_df)} trades < {min_trades} minimum)",
+            f"{sid}: ML skipped ({len(sub_df)} trades < {min_trades} minimum)",
         )
     res = run_walk_forward_ml(
         evaluated_trades=sub_df,
@@ -232,11 +244,12 @@ def _ml_single_strategy_worker(
         risk_per_trade=risk_pt,
         min_trades=min_trades,
     )
-    return cat, res, None
+    return sid, res, None
 
 
 def run_per_strategy_walk_forward_ml(
     evaluated_trades: pd.DataFrame,
+    strategy_ids: list[str],
     model_type: Literal["lightgbm", "random_forest"] = "lightgbm",
     n_splits: int = 5,
     thresholds: Iterable[float] = (0.50, 0.55, 0.60),
@@ -246,20 +259,20 @@ def run_per_strategy_walk_forward_ml(
     parallel: bool = True,
 ) -> tuple[dict[str, MLPipelineResult | None], list[str]]:
     """
-    Train 4 independent walk-forward ML pipelines (one per setup strategy)
+    Train independent walk-forward ML pipelines (one per strategy_id)
     in parallel across CPU cores.
     """
     thresh_tuple = tuple(float(t) for t in thresholds)
     tasks = []
-    for cat in SETUP_CATEGORIES:
+    for sid in strategy_ids:
         sub = (
-            evaluated_trades[evaluated_trades["setup_type"] == cat].copy()
+            evaluated_trades[evaluated_trades["strategy_id"] == sid].copy()
             if not evaluated_trades.empty
             else pd.DataFrame()
         )
         tasks.append(
             (
-                cat,
+                sid,
                 sub,
                 model_type,
                 n_splits,
@@ -270,7 +283,7 @@ def run_per_strategy_walk_forward_ml(
             )
         )
 
-    if parallel and len(evaluated_trades) >= 100:
+    if parallel and len(evaluated_trades) >= 100 and len(tasks) > 1:
         workers = min(len(tasks), os.cpu_count() or 1)
         with ProcessPoolExecutor(max_workers=workers) as executor:
             results = list(executor.map(_ml_single_strategy_worker, tasks))
@@ -279,8 +292,8 @@ def run_per_strategy_walk_forward_ml(
 
     ml_by_strategy: dict[str, MLPipelineResult | None] = {}
     warnings: list[str] = []
-    for cat, res, warn in results:
-        ml_by_strategy[cat] = res
+    for sid, res, warn in results:
+        ml_by_strategy[sid] = res
         if warn:
             warnings.append(warn)
     return ml_by_strategy, warnings

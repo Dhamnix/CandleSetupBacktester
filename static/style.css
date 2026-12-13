@@ -96,6 +96,44 @@ html, body {
 }
 .btn-ghost:hover { background: rgba(59, 130, 246, 0.12); border-color: rgba(59, 130, 246, 0.4); }
 
+/* Dynamic Strategy Selector */
+.strategy-selector { display: flex; flex-direction: column; gap: 8px; }
+.strat-group-title {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent-bright);
+  margin-bottom: 4px;
+}
+.strat-group-list { display: flex; flex-direction: column; gap: 5px; }
+.strat-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 7px 9px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  user-select: none;
+}
+.strat-check input { display: none; }
+.strat-check.active {
+  background: rgba(59, 130, 246, 0.1);
+  border-color: rgba(59, 130, 246, 0.45);
+  color: var(--text);
+}
+.strat-color-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
 /* Coin Toggle Chips */
 .coin-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .coin-item {

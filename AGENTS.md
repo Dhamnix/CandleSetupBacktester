@@ -8,15 +8,15 @@ This repository implements a 1:1 Python translation of the TradingView Pine Scri
 
 ## Key Modules
 
-- `src/strategy.py`: User-editable `StrategyConfig` and `DhamnixSetupStrategy` (signal detection, 4 setup categories, pending trigger/SL placement, `max_trigger_wait_bars`).
+- `strategies/base_strategy.py`: Strict `BaseStrategy` abstract template (`strategy_id`, `name`, `group`, `color`, `description`, `get_default_params`, `generate_signals`).
+- `strategies/setupstrategy/`: 4 independent `BaseStrategy` plugins (`setup_long_green`, `setup_long_yellow`, `setup_short_red`, `setup_short_yellow`).
+- `src/strategy_registry.py`: Dynamic auto-discovery loader scanning `strategies/` (ignoring `_`-prefixed files).
 - `src/indicators.py`: TradingView-parity `tv_sma`, `tv_ema`, `tv_rma`, `tv_rsi`, `tv_atr`, `tv_adx`.
-- `src/data_fetcher.py`: `DataFetcher` using public `ccxt` endpoints with automatic exchange fallback (`binance`, `bybit`, `okx`), pagination, local CSV caching under `data/`, and custom CSV loading from `data/custom/`.
-- `src/backtester.py`: Pending-order `BacktestConfig`, `backtest_chart`, `backtest_portfolio`, `evaluate_fixed_rr_on_trades`, `simulate_equity_curve`, and `compute_metrics` with `max_rr` (MFE).
-- `src/optimizer.py`: `optimize_rr` sweeping R:R (`1.0` to `10.0`, step `0.25`) per setup category (`long_green`, `long_yellow`, `short_red`, `short_yellow`).
-- `src/ml_pipeline.py`: Dual-task `run_walk_forward_ml` (classifier + regressor) using chronological `TimeSeriesSplit` with exit-time purging.
-- `src/app.py`: Interactive `Streamlit` + `Plotly` Web GUI (`streamlit run src/app.py`).
-- `src/server.py` & `static/`: Lightweight `FastAPI` backend + pure HTML/CSS/JS + Plotly.js Web GUI (`uvicorn src.server:app --host 127.0.0.1 --port 8000`).
-- `src/report_generator.py`: `generate_html_dashboard` producing standalone dark-mode `dashboard.html`.
+- `src/data_fetcher.py`: Multithreaded `DataFetcher` using public `ccxt` endpoints (`binance`, `bybit`, `okx`), pagination, `/data/` cache, and custom CSV loading.
+- `src/backtester.py`: Strategy-agnostic STOP & MARKET engine with `max_rr` (MFE) and `ProcessPoolExecutor` parallelization across `(strategy, symbol, timeframe)`.
+- `src/optimizer.py`: Strategy-agnostic R:R (`1.0`–`10.0`, step `0.25`) sweep + Strategy Leaderboard ranking & `compute_final_optimization_summary`.
+- `src/ml_pipeline.py`: Strategy-agnostic dual-task `run_per_strategy_walk_forward_ml` (`TimeSeriesSplit` + exit-time purging).
+- `src/server.py` & `static/`: Lightweight `FastAPI` backend (`/api/strategies`, `/api/config`, `/api/run-backtest`) + pure HTML/CSS/JS + Plotly.js terminal UI.
 - `main.py`: Default Web UI launcher (`uvicorn` + browser) and `--cli` mode.
 - `tests/test_strategy.py`: Unit and integration tests.
 

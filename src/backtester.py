@@ -1,60 +1,83 @@
 """
-Realistic pending-order (trigger) backtest engine that computes exact
-Max R:R (Maximum Favorable Excursion) and fixed-R:R outcomes with fees.
-Each of the 4 setup categories is tracked independently, and chart
-processing scales across CPU cores via ProcessPoolExecutor.
+Strategy-agnostic, high-speed pending-order (STOP) and market-order (MARKET)
+backtest engine. Computes exact Max R:R (MFE) strictly prior to Stop-Loss
+and evaluates fixed-R:R outcomes with trading fees.
+Parallelizes across all (strategy, symbol, timeframe) combinations via
+ProcessPoolExecutor.
 """
 
 from __future__ import annotations
 
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import os
+from typing import Any
 
 import numpy as np
 import pandas as pd
 
-from src.strategy import SETUP_CATEGORIES, DhamnixSetupStrategy, StrategyConfig
+from src.indicators import tv_adx, tv_atr, tv_ema, tv_rsi, tv_sma
+from strategies.base_strategy import BaseStrategy
 
 
-ML_FEATURE_COLUMNS = [
-    # Setup category one-hot
-    "cat_long_green",
-    "cat_long_yellow",
-    "cat_short_red",
-    "cat_short_yellow",
-    # Confirmation flags
-    "rsi_flag",
-    "vol_up",
-    "ma_vol_up",
-    # Candle geometry & setup risk
-    "lower_wick_body_ratio",
-    "upper_wick_body_ratio",
-    "body_atr_ratio",
-    "setup_risk_atr",
-    "vol_ma_ratio",
-    # SMA7 slope & wick position
-    "sma7_slope_norm",
-    "sma7_wick_pos",
-    # Market regime
-    "rsi",
-    "adx",
-    "dist_ema50_atr",
-    "dist_ema200_atr",
-    "hour_of_day",
+STANDARD_MARKET_FEATURES = [
+    "mkt_rsi",
+    "mkt_adx",
+    "mkt_dist_ema50_atr",
+    "mkt_dist_ema200_atr",
+    "mkt_vol_ma_ratio",
+    "mkt_body_atr_ratio",
+    "mkt_hour_of_day",
 ]
 
 
 @dataclass
 class BacktestConfig:
-    """Configuration for pending-order execution, fees, and portfolio sizing."""
+    """Configuration for order execution, fees, and portfolio sizing."""
 
-    max_trigger_wait_bars: int = 3
     fee_rate: float = 0.0005  # 0.05% per side
     risk_per_trade: float = 0.01  # 1% equity risk per trade
     initial_capital: float = 10_000.0
     allow_overlapping: bool = False
-    setup_filter: set[str] | None = field(default=None)
+
+
+def attach_standard_market_features(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Compute standard zero-lookahead market context features on `df`
+    (reusing already-computed indicator columns when present).
+    """
+    out = df.copy()
+    open_ = out["open"].astype(np.float64)
+    high = out["high"].astype(np.float64)
+    low = out["low"].astype(np.float64)
+    close = out["close"].astype(np.float64)
+    volume = out["volume"].astype(np.float64)
+
+    rsi = out["rsi"] if "rsi" in out.columns else tv_rsi(close, 14)
+    atr = out["atr"] if "atr" in out.columns else tv_atr(high, low, close, 14)
+    adx = out["adx"] if "adx" in out.columns else tv_adx(high, low, close, 14)
+    ema50 = out["ema50"] if "ema50" in out.columns else tv_ema(close, 50)
+    ema200 = out["ema200"] if "ema200" in out.columns else tv_ema(close, 200)
+    vol_ma = out["vol_ma"] if "vol_ma" in out.columns else tv_sma(volume, 20)
+
+    safe_atr = atr.replace(0.0, np.nan)
+    safe_vol_ma = vol_ma.replace(0.0, np.nan)
+
+    out["mkt_rsi"] = rsi.fillna(50.0)
+    out["mkt_adx"] = adx.fillna(20.0)
+    out["mkt_dist_ema50_atr"] = ((close - ema50) / safe_atr).fillna(0.0)
+    out["mkt_dist_ema200_atr"] = ((close - ema200) / safe_atr).fillna(0.0)
+    out["mkt_vol_ma_ratio"] = (volume / safe_vol_ma).fillna(0.0)
+    out["mkt_body_atr_ratio"] = ((close - open_).abs() / safe_atr).fillna(0.0)
+
+    if "timestamp" in out.columns:
+        out["mkt_hour_of_day"] = pd.to_datetime(out["timestamp"], utc=True).dt.hour
+    elif isinstance(out.index, pd.DatetimeIndex):
+        out["mkt_hour_of_day"] = out.index.hour
+    else:
+        out["mkt_hour_of_day"] = 0
+
+    return out
 
 
 def evaluate_fixed_rr_on_trades(
@@ -71,7 +94,7 @@ def evaluate_fixed_rr_on_trades(
 
     df = active_trades.copy()
     if isinstance(target_rr, dict):
-        rr_arr = df["setup_type"].map(lambda s: float(target_rr.get(s, 2.0))).to_numpy(
+        rr_arr = df["strategy_id"].map(lambda s: float(target_rr.get(s, 2.0))).to_numpy(
             dtype=np.float64
         )
     else:
@@ -98,106 +121,105 @@ def evaluate_fixed_rr_on_trades(
     return df
 
 
-def backtest_chart(
-    df: pd.DataFrame,
+def backtest_strategy_chart(
+    enriched_df: pd.DataFrame,
+    strategy_id: str,
     symbol: str,
     timeframe: str,
     config: BacktestConfig,
+    custom_feature_cols: list[str] | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
-    Run pending-order backtest on a single enriched (symbol, timeframe) DataFrame.
-    Each of the 4 setup categories maintains independent non-overlapping state.
+    Simulate STOP and MARKET signals produced by any `BaseStrategy` on a
+    single (symbol, timeframe) DataFrame, computing exact `max_rr` (MFE).
     """
-    n = len(df)
+    n = len(enriched_df)
     if n < 3:
         return pd.DataFrame(), pd.DataFrame()
 
+    df = attach_standard_market_features(enriched_df)
+    opens = df["open"].to_numpy(dtype=np.float64)
     highs = df["high"].to_numpy(dtype=np.float64)
     lows = df["low"].to_numpy(dtype=np.float64)
-    atrs = df["atr"].to_numpy(dtype=np.float64)
-    setup_types = df["setup_type"].to_numpy()
-    directions = df["direction"].to_numpy(dtype=np.int64)
-    trigger_prices = df["trigger_price"].to_numpy(dtype=np.float64)
+    signals = df["signal"].to_numpy(dtype=np.int64)
+    order_types = df["order_type"].astype(str).to_numpy()
+    entry_prices = df["entry_price"].to_numpy(dtype=np.float64)
     sl_prices = df["sl_price"].to_numpy(dtype=np.float64)
+    max_waits = df["max_wait_bars"].to_numpy(dtype=np.int64)
     timestamps = pd.to_datetime(df["timestamp"], utc=True).to_numpy()
 
-    rsi_arr = df["rsi"].to_numpy(dtype=np.float64)
-    adx_arr = df["adx"].to_numpy(dtype=np.float64)
-    rsi_flag_arr = df["rsi_flag"].to_numpy(dtype=np.int64)
-    vol_up_arr = df["vol_up"].to_numpy(dtype=np.int64)
-    ma_vol_up_arr = df["ma_vol_up"].to_numpy(dtype=np.int64)
-    lw_body_arr = df["lower_wick_body_ratio"].to_numpy(dtype=np.float64)
-    uw_body_arr = df["upper_wick_body_ratio"].to_numpy(dtype=np.float64)
-    body_atr_arr = df["body_atr_ratio"].to_numpy(dtype=np.float64)
-    setup_risk_atr_arr = df["setup_risk_atr"].to_numpy(dtype=np.float64)
-    vol_ma_ratio_arr = df["vol_ma_ratio"].to_numpy(dtype=np.float64)
-    sma_slope_arr = df["sma7_slope_norm"].to_numpy(dtype=np.float64)
-    sma_wick_pos_arr = df["sma7_wick_pos"].to_numpy(dtype=np.float64)
-    dist_ema50_arr = df["dist_ema50_atr"].to_numpy(dtype=np.float64)
-    dist_ema200_arr = df["dist_ema200_atr"].to_numpy(dtype=np.float64)
-    hour_arr = df["hour_of_day"].to_numpy(dtype=np.int64)
+    # Collect standard + strategy custom ML feature columns
+    auto_feat_cols = [c for c in df.columns if c.startswith("feat_")]
+    extra_cols = list(dict.fromkeys([*(custom_feature_cols or []), *auto_feat_cols]))
+    all_feat_cols = [*STANDARD_MARKET_FEATURES, *extra_cols]
+    feat_arrays = {col: df[col].to_numpy(dtype=np.float64) for col in all_feat_cols if col in df.columns}
 
     active_trades: list[dict] = []
     setup_records: list[dict] = []
-    next_allowed_by_setup: dict[str, int] = {cat: 0 for cat in SETUP_CATEGORIES}
+    next_allowed_idx = 0
 
     for i in range(n - 1):
-        setup_type = str(setup_types[i])
-        if not setup_type:
-            continue
-        if config.setup_filter is not None and setup_type not in config.setup_filter:
-            continue
-        if not config.allow_overlapping and i < next_allowed_by_setup.get(setup_type, 0):
+        if not config.allow_overlapping and i < next_allowed_idx:
             continue
 
-        atr_val = atrs[i]
-        entry_price = trigger_prices[i]
+        sig = int(signals[i])
+        if sig not in (1, -1):
+            continue
+
         sl_price = sl_prices[i]
-        if (
-            np.isnan(atr_val)
-            or atr_val <= 0.0
-            or np.isnan(entry_price)
-            or np.isnan(sl_price)
-        ):
+        if np.isnan(sl_price):
             continue
 
-        direction = int(directions[i])
+        o_type = order_types[i].upper()
+        if o_type == "MARKET":
+            entry_price = opens[i + 1]
+            status = "active"
+            trigger_idx = i + 1
+            if sig == 1:
+                stopped_on_trigger_bar = lows[trigger_idx] <= sl_price
+            else:
+                stopped_on_trigger_bar = highs[trigger_idx] >= sl_price
+        else:
+            # Pending STOP order
+            entry_price = entry_prices[i]
+            if np.isnan(entry_price):
+                continue
+            wait_bars = max(1, int(max_waits[i]))
+            max_wait_idx = min(n - 1, i + wait_bars)
+            status = "expired"
+            trigger_idx = -1
+            stopped_on_trigger_bar = False
+
+            for j in range(i + 1, max_wait_idx + 1):
+                if sig == 1:
+                    hit_trig = highs[j] >= entry_price
+                    hit_sl = lows[j] <= sl_price
+                else:
+                    hit_trig = lows[j] <= entry_price
+                    hit_sl = highs[j] >= sl_price
+
+                if hit_sl and not hit_trig:
+                    status = "invalidated"
+                    break
+                if hit_trig and hit_sl:
+                    status = "active"
+                    trigger_idx = j
+                    stopped_on_trigger_bar = True
+                    break
+                if hit_trig:
+                    status = "active"
+                    trigger_idx = j
+                    break
+
         one_r = abs(entry_price - sl_price)
         if one_r <= 0.0:
             continue
 
-        # --- Phase 1: Pending Order Activation / Invalidation / Expiry ---
-        max_wait = min(n - 1, i + config.max_trigger_wait_bars)
-        status = "expired"
-        trigger_idx = -1
-        stopped_on_trigger_bar = False
-
-        for j in range(i + 1, max_wait + 1):
-            if direction == 1:
-                hit_trig = highs[j] >= entry_price
-                hit_sl = lows[j] <= sl_price
-            else:
-                hit_trig = lows[j] <= entry_price
-                hit_sl = highs[j] >= sl_price
-
-            if hit_sl and not hit_trig:
-                status = "invalidated"
-                break
-            if hit_trig and hit_sl:
-                status = "active"
-                trigger_idx = j
-                stopped_on_trigger_bar = True
-                break
-            if hit_trig:
-                status = "active"
-                trigger_idx = j
-                break
-
         setup_records.append(
             {
+                "strategy_id": strategy_id,
                 "symbol": symbol,
                 "timeframe": timeframe,
-                "setup_type": setup_type,
                 "signal_time": timestamps[i],
                 "status": status,
             }
@@ -206,13 +228,13 @@ def backtest_chart(
         if status != "active":
             continue
 
-        # --- Phase 2: Track Max R:R (MFE) strictly before SL is touched ---
+        # Track Max R:R (MFE) strictly before SL is touched
         if stopped_on_trigger_bar:
             max_rr = 0.0
             exit_idx = trigger_idx
             resolved = True
         else:
-            if direction == 1:
+            if sig == 1:
                 max_rr = max(0.0, (highs[trigger_idx] - entry_price) / one_r)
             else:
                 max_rr = max(0.0, (entry_price - lows[trigger_idx]) / one_r)
@@ -220,7 +242,7 @@ def backtest_chart(
             exit_idx = n - 1
             resolved = False
             for k in range(trigger_idx + 1, n):
-                if direction == 1:
+                if sig == 1:
                     if lows[k] <= sl_price:
                         exit_idx = k
                         resolved = True
@@ -237,124 +259,91 @@ def backtest_chart(
             continue
 
         if not config.allow_overlapping:
-            next_allowed_by_setup[setup_type] = exit_idx + 1
+            next_allowed_idx = exit_idx + 1
 
-        active_trades.append(
-            {
-                "symbol": symbol,
-                "timeframe": timeframe,
-                "setup_type": setup_type,
-                "direction": direction,
-                "signal_time": timestamps[i],
-                "entry_time": timestamps[trigger_idx],
-                "exit_time": timestamps[exit_idx],
-                "bars_to_fill": trigger_idx - i,
-                "bars_to_sl": exit_idx - trigger_idx + 1,
-                "entry_price": entry_price,
-                "sl_price": sl_price,
-                "one_r": one_r,
-                "max_rr": max_rr,
-                "cat_long_green": int(setup_type == "long_green"),
-                "cat_long_yellow": int(setup_type == "long_yellow"),
-                "cat_short_red": int(setup_type == "short_red"),
-                "cat_short_yellow": int(setup_type == "short_yellow"),
-                "rsi_flag": int(rsi_flag_arr[i]),
-                "vol_up": int(vol_up_arr[i]),
-                "ma_vol_up": int(ma_vol_up_arr[i]),
-                "lower_wick_body_ratio": float(lw_body_arr[i]),
-                "upper_wick_body_ratio": float(uw_body_arr[i]),
-                "body_atr_ratio": float(body_atr_arr[i]),
-                "setup_risk_atr": float(setup_risk_atr_arr[i]),
-                "vol_ma_ratio": float(vol_ma_ratio_arr[i]),
-                "sma7_slope_norm": float(sma_slope_arr[i]),
-                "sma7_wick_pos": float(sma_wick_pos_arr[i]),
-                "rsi": float(rsi_arr[i]) if not np.isnan(rsi_arr[i]) else 50.0,
-                "adx": float(adx_arr[i]) if not np.isnan(adx_arr[i]) else 20.0,
-                "dist_ema50_atr": float(dist_ema50_arr[i]),
-                "dist_ema200_atr": float(dist_ema200_arr[i]),
-                "hour_of_day": int(hour_arr[i]),
-            }
-        )
+        record = {
+            "strategy_id": strategy_id,
+            "symbol": symbol,
+            "timeframe": timeframe,
+            "direction": sig,
+            "order_type": o_type,
+            "signal_time": timestamps[i],
+            "entry_time": timestamps[trigger_idx],
+            "exit_time": timestamps[exit_idx],
+            "bars_to_fill": trigger_idx - i,
+            "bars_to_sl": exit_idx - trigger_idx + 1,
+            "entry_price": entry_price,
+            "sl_price": sl_price,
+            "one_r": one_r,
+            "max_rr": max_rr,
+        }
+        for col, arr in feat_arrays.items():
+            val = arr[i]
+            record[col] = 0.0 if np.isnan(val) else float(val)
+
+        active_trades.append(record)
 
     trades_df = pd.DataFrame(active_trades) if active_trades else pd.DataFrame()
     setups_df = pd.DataFrame(setup_records) if setup_records else pd.DataFrame()
     return trades_df, setups_df
 
 
-def _process_raw_chart_worker(
-    task: tuple[str, str, pd.DataFrame, StrategyConfig, BacktestConfig],
+def _process_strategy_chart_worker(
+    task: tuple[type[BaseStrategy], dict[str, Any] | None, str, str, pd.DataFrame, BacktestConfig],
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Top-level picklable worker for parallel signal generation + chart backtest."""
-    symbol, timeframe, raw_df, strat_cfg, bt_cfg = task
-    enriched = DhamnixSetupStrategy(config=strat_cfg).generate_signals(raw_df)
-    return backtest_chart(enriched, symbol, timeframe, bt_cfg)
+    """Top-level picklable worker for (strategy, symbol, timeframe) execution."""
+    strategy_cls, params, symbol, timeframe, raw_df, bt_cfg = task
+    strategy = strategy_cls()
+    enriched = strategy.generate_signals(raw_df, params=params)
+    return backtest_strategy_chart(
+        enriched_df=enriched,
+        strategy_id=strategy.strategy_id,
+        symbol=symbol,
+        timeframe=timeframe,
+        config=bt_cfg,
+        custom_feature_cols=strategy.get_custom_feature_names(),
+    )
 
 
 def run_parallel_backtest(
     raw_charts: dict[tuple[str, str], pd.DataFrame],
-    strat_cfg: StrategyConfig,
-    bt_cfg: BacktestConfig,
+    strategies: dict[str, BaseStrategy],
+    params_by_strategy: dict[str, dict[str, Any]] | None = None,
+    bt_cfg: BacktestConfig | None = None,
     max_workers: int | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
-    Generate signals and run pending-order MFE backtests across all raw charts
-    in parallel using ProcessPoolExecutor (with safe fallback for single-chart runs).
+    Run signal generation and pending/market MFE backtesting across all
+    (strategy, symbol, timeframe) combinations in parallel via ProcessPoolExecutor.
     """
+    cfg = bt_cfg or BacktestConfig()
+    params_map = params_by_strategy or {}
+
     tasks = [
-        (sym, tf, df, strat_cfg, bt_cfg)
+        (
+            type(strat),
+            params_map.get(strat_id),
+            sym,
+            tf,
+            df,
+            cfg,
+        )
+        for strat_id, strat in strategies.items()
         for (sym, tf), df in raw_charts.items()
     ]
     if not tasks:
         return pd.DataFrame(), pd.DataFrame()
 
-    trade_frames: list[pd.DataFrame] = []
-    setup_frames: list[pd.DataFrame] = []
-
     if len(tasks) == 1:
-        results = [_process_raw_chart_worker(tasks[0])]
+        results = [_process_strategy_chart_worker(tasks[0])]
     else:
         cpu_n = os.cpu_count() or 1
         workers = min(max_workers or cpu_n, len(tasks))
         with ProcessPoolExecutor(max_workers=workers) as executor:
-            results = list(executor.map(_process_raw_chart_worker, tasks))
+            results = list(executor.map(_process_strategy_chart_worker, tasks))
 
-    for t_df, s_df in results:
-        if not t_df.empty:
-            trade_frames.append(t_df)
-        if not s_df.empty:
-            setup_frames.append(s_df)
-
-    all_trades = (
-        pd.concat(trade_frames, ignore_index=True)
-        .sort_values("entry_time")
-        .reset_index(drop=True)
-        if trade_frames
-        else pd.DataFrame()
-    )
-    all_setups = (
-        pd.concat(setup_frames, ignore_index=True)
-        .sort_values("signal_time")
-        .reset_index(drop=True)
-        if setup_frames
-        else pd.DataFrame()
-    )
-    return all_trades, all_setups
-
-
-def backtest_portfolio(
-    charts: dict[tuple[str, str], pd.DataFrame],
-    config: BacktestConfig,
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Run pending-order backtest across already-enriched charts."""
-    trade_frames: list[pd.DataFrame] = []
-    setup_frames: list[pd.DataFrame] = []
-
-    for (symbol, timeframe), df in charts.items():
-        t_df, s_df = backtest_chart(df, symbol, timeframe, config)
-        if not t_df.empty:
-            trade_frames.append(t_df)
-        if not s_df.empty:
-            setup_frames.append(s_df)
+    trade_frames = [t for t, _ in results if not t.empty]
+    setup_frames = [s for _, s in results if not s.empty]
 
     all_trades = (
         pd.concat(trade_frames, ignore_index=True)

@@ -1,5 +1,5 @@
 """
-R:R & Expectancy Sweep Analyzer across all 4 independent strategies
+Strategy-agnostic R:R & Expectancy Sweep + Strategy Leaderboard Ranking Engine
 (R:R 1.0 to 10.0, step 0.25), parallelized via ProcessPoolExecutor.
 """
 
@@ -7,24 +7,26 @@ from __future__ import annotations
 
 from concurrent.futures import ProcessPoolExecutor
 import os
-from typing import Iterable
+from typing import Any, Iterable
 
 import numpy as np
 import pandas as pd
 
 from src.backtester import BacktestConfig, compute_metrics, evaluate_fixed_rr_on_trades
-from src.strategy import SETUP_CATEGORIES, SETUP_LABELS
 
 
 DEFAULT_RR_GRID = [round(float(x), 2) for x in np.arange(1.0, 10.01, 0.25)]
 
 
-def compute_fill_rates(setups_df: pd.DataFrame) -> dict[str, dict[str, float | int]]:
+def compute_fill_rates(
+    setups_df: pd.DataFrame,
+    strategy_ids: list[str],
+) -> dict[str, dict[str, float | int]]:
     """Compute total setups, active fills, invalidated, expired, and fill rate % per strategy."""
     stats: dict[str, dict[str, float | int]] = {}
-    for cat in SETUP_CATEGORIES:
+    for sid in strategy_ids:
         sub = (
-            setups_df[setups_df["setup_type"] == cat]
+            setups_df[setups_df["strategy_id"] == sid]
             if not setups_df.empty
             else pd.DataFrame()
         )
@@ -33,7 +35,7 @@ def compute_fill_rates(setups_df: pd.DataFrame) -> dict[str, dict[str, float | i
         invalidated = int((sub["status"] == "invalidated").sum()) if total > 0 else 0
         expired = int((sub["status"] == "expired").sum()) if total > 0 else 0
         fill_rate = round((active / total) * 100.0, 2) if total > 0 else 0.0
-        stats[cat] = {
+        stats[sid] = {
             "total_setups": total,
             "active_fills": active,
             "invalidated": invalidated,
@@ -44,25 +46,25 @@ def compute_fill_rates(setups_df: pd.DataFrame) -> dict[str, dict[str, float | i
 
 
 def _optimize_single_strategy_worker(
-    task: tuple[str, pd.DataFrame, dict, list[float], BacktestConfig, int],
+    task: tuple[str, str, pd.DataFrame, dict, list[float], BacktestConfig, int],
 ) -> tuple[str, list[dict], dict]:
     """Top-level picklable worker optimizing R:R for one independent strategy."""
-    cat, cat_trades, f_stat, rr_list, config, min_trades = task
-    cat_rows: list[dict] = []
+    sid, label, strat_trades, f_stat, rr_list, config, min_trades = task
+    strat_rows: list[dict] = []
 
     for rr in rr_list:
         evaluated = evaluate_fixed_rr_on_trades(
-            cat_trades, target_rr=rr, fee_rate=config.fee_rate
+            strat_trades, target_rr=rr, fee_rate=config.fee_rate
         )
         m = compute_metrics(
             evaluated,
             initial_capital=config.initial_capital,
             risk_per_trade=config.risk_per_trade,
         )
-        cat_rows.append(
+        strat_rows.append(
             {
-                "setup_type": cat,
-                "setup_label": SETUP_LABELS[cat],
+                "strategy_id": sid,
+                "strategy_name": label,
                 "rr_target": float(rr),
                 "total_setups": f_stat["total_setups"],
                 "trigger_fill_rate_pct": f_stat["trigger_fill_rate_pct"],
@@ -70,10 +72,10 @@ def _optimize_single_strategy_worker(
             }
         )
 
-    cat_df = pd.DataFrame(cat_rows)
-    eligible = cat_df[cat_df["total_trades"] >= min_trades]
+    strat_df = pd.DataFrame(strat_rows)
+    eligible = strat_df[strat_df["total_trades"] >= min_trades]
     if eligible.empty:
-        eligible = cat_df[cat_df["total_trades"] > 0]
+        eligible = strat_df[strat_df["total_trades"] > 0]
 
     if eligible.empty:
         opt_dict = {
@@ -118,42 +120,115 @@ def _optimize_single_strategy_worker(
             "net_return_pct": float(best["net_return_pct"]),
         }
 
-    return cat, cat_rows, opt_dict
+    return sid, strat_rows, opt_dict
+
+
+def optimize_strategies(
+    active_trades: pd.DataFrame,
+    setups_df: pd.DataFrame,
+    strategies_meta: dict[str, dict[str, Any]],
+    config: BacktestConfig,
+    rr_grid: Iterable[float] = DEFAULT_RR_GRID,
+    min_trades: int = 15,
+    parallel: bool = True,
+) -> tuple[pd.DataFrame, dict[str, dict]]:
+    """
+    Sweep Target R:R from 1.0 to 10.0 (step 0.25) independently for every
+    discovered strategy in parallel across CPU cores.
+    """
+    rr_list = list(rr_grid)
+    strategy_ids = list(strategies_meta.keys())
+    fill_stats = compute_fill_rates(setups_df, strategy_ids)
+
+    tasks = []
+    for sid in strategy_ids:
+        strat_trades = (
+            active_trades[active_trades["strategy_id"] == sid].copy()
+            if not active_trades.empty
+            else pd.DataFrame()
+        )
+        label = strategies_meta[sid].get("name", sid)
+        tasks.append((sid, label, strat_trades, fill_stats[sid], rr_list, config, min_trades))
+
+    if parallel and len(active_trades) >= 100 and len(tasks) > 1:
+        workers = min(len(tasks), os.cpu_count() or 1)
+        with ProcessPoolExecutor(max_workers=workers) as executor:
+            results = list(executor.map(_optimize_single_strategy_worker, tasks))
+    else:
+        results = [_optimize_single_strategy_worker(t) for t in tasks]
+
+    rows: list[dict] = []
+    optimal_by_strategy: dict[str, dict] = {}
+    for sid, strat_rows, opt_dict in results:
+        rows.extend(strat_rows)
+        optimal_by_strategy[sid] = opt_dict
+
+    return pd.DataFrame(rows), optimal_by_strategy
+
+
+def build_strategy_leaderboard(
+    optimal_by_strategy: dict[str, dict],
+    strategies_meta: dict[str, dict[str, Any]],
+) -> list[dict]:
+    """Rank all tested strategies head-to-head by Net Profit (R) and Expectancy."""
+    entries = []
+    for sid, metrics in optimal_by_strategy.items():
+        meta = strategies_meta.get(sid, {})
+        entries.append(
+            {
+                "strategy_id": sid,
+                "name": meta.get("name", sid),
+                "group": meta.get("group", "general"),
+                "color": meta.get("color", "#3b82f6"),
+                **metrics,
+            }
+        )
+    entries.sort(
+        key=lambda r: (r["net_r_total"], r["expectancy_r"], r["win_rate_pct"]),
+        reverse=True,
+    )
+    for idx, entry in enumerate(entries, start=1):
+        entry["rank"] = idx
+    return entries
 
 
 def compute_final_optimization_summary(
-    optimal_by_setup: dict[str, dict],
+    optimal_by_strategy: dict[str, dict],
+    strategies_meta: dict[str, dict[str, Any]],
 ) -> dict:
     """
-    Compute the post-backtest Average Optimal R:R for Maximum Profit
-    (both Trade-Weighted and Simple Mean across profitable strategies,
-    falling back to all active strategies if none are net-profitable),
-    plus Combined Max Net Profit (R) and Combined Win Rate (%).
+    Compute the post-backtest Average Optimal R:R for Maximum Profit,
+    #1 Winning Strategy, Combined Max Net Profit (R), and Combined Win Rate (%).
     """
-    active_cats = [
-        c for c in SETUP_CATEGORIES if optimal_by_setup.get(c, {}).get("total_trades", 0) > 0
-    ]
-    profitable_cats = [
-        c
-        for c in active_cats
-        if optimal_by_setup[c].get("net_r_total", 0.0) > 0.0
-        and optimal_by_setup[c].get("expectancy_r", 0.0) > 0.0
-    ]
-    rr_source_cats = profitable_cats if profitable_cats else active_cats
+    strategy_ids = list(optimal_by_strategy.keys())
+    leaderboard = build_strategy_leaderboard(optimal_by_strategy, strategies_meta)
+    winner = leaderboard[0] if leaderboard else None
 
-    if rr_source_cats:
-        total_w = sum(optimal_by_setup[c]["total_trades"] for c in rr_source_cats)
+    active_ids = [
+        sid for sid in strategy_ids if optimal_by_strategy[sid].get("total_trades", 0) > 0
+    ]
+    profitable_ids = [
+        sid
+        for sid in active_ids
+        if optimal_by_strategy[sid].get("net_r_total", 0.0) > 0.0
+        and optimal_by_strategy[sid].get("expectancy_r", 0.0) > 0.0
+    ]
+    rr_source_ids = profitable_ids if profitable_ids else active_ids
+
+    if rr_source_ids:
+        total_w = sum(optimal_by_strategy[sid]["total_trades"] for sid in rr_source_ids)
         weighted_avg_rr = round(
             sum(
-                optimal_by_setup[c]["rr_target"] * optimal_by_setup[c]["total_trades"]
-                for c in rr_source_cats
+                optimal_by_strategy[sid]["rr_target"]
+                * optimal_by_strategy[sid]["total_trades"]
+                for sid in rr_source_ids
             )
             / total_w,
             2,
         )
         simple_mean_rr = round(
-            sum(optimal_by_setup[c]["rr_target"] for c in rr_source_cats)
-            / len(rr_source_cats),
+            sum(optimal_by_strategy[sid]["rr_target"] for sid in rr_source_ids)
+            / len(rr_source_ids),
             2,
         )
     else:
@@ -161,13 +236,13 @@ def compute_final_optimization_summary(
         simple_mean_rr = 0.0
 
     total_trades_all = sum(
-        optimal_by_setup.get(c, {}).get("total_trades", 0) for c in SETUP_CATEGORIES
+        optimal_by_strategy[sid].get("total_trades", 0) for sid in strategy_ids
     )
     total_wins_all = sum(
-        optimal_by_setup.get(c, {}).get("wins", 0) for c in SETUP_CATEGORIES
+        optimal_by_strategy[sid].get("wins", 0) for sid in strategy_ids
     )
     combined_net_r = round(
-        sum(optimal_by_setup.get(c, {}).get("net_r_total", 0.0) for c in SETUP_CATEGORIES),
+        sum(optimal_by_strategy[sid].get("net_r_total", 0.0) for sid in strategy_ids),
         2,
     )
     combined_win_rate_pct = (
@@ -177,63 +252,27 @@ def compute_final_optimization_summary(
     )
 
     per_strategy = {
-        c: {
-            "label": SETUP_LABELS[c],
-            "best_rr": optimal_by_setup.get(c, {}).get("rr_target", 0.0),
-            "net_r": optimal_by_setup.get(c, {}).get("net_r_total", 0.0),
-            "expectancy_r": optimal_by_setup.get(c, {}).get("expectancy_r", 0.0),
-            "trades": optimal_by_setup.get(c, {}).get("total_trades", 0),
-            "profitable": c in profitable_cats,
+        sid: {
+            "label": strategies_meta.get(sid, {}).get("name", sid),
+            "color": strategies_meta.get(sid, {}).get("color", "#3b82f6"),
+            "best_rr": optimal_by_strategy[sid].get("rr_target", 0.0),
+            "net_r": optimal_by_strategy[sid].get("net_r_total", 0.0),
+            "expectancy_r": optimal_by_strategy[sid].get("expectancy_r", 0.0),
+            "trades": optimal_by_strategy[sid].get("total_trades", 0),
+            "profitable": sid in profitable_ids,
         }
-        for c in SETUP_CATEGORIES
+        for sid in strategy_ids
     }
 
     return {
         "weighted_avg_rr": weighted_avg_rr,
         "simple_mean_rr": simple_mean_rr,
-        "profitable_strategies_count": len(profitable_cats),
+        "profitable_strategies_count": len(profitable_ids),
+        "total_strategies_count": len(strategy_ids),
         "combined_net_r": combined_net_r,
         "combined_win_rate_pct": combined_win_rate_pct,
         "total_active_trades": total_trades_all,
+        "winner": winner,
+        "leaderboard": leaderboard,
         "per_strategy_best_rr": per_strategy,
     }
-
-
-def optimize_rr(
-    active_trades: pd.DataFrame,
-    setups_df: pd.DataFrame,
-    config: BacktestConfig,
-    rr_grid: Iterable[float] = DEFAULT_RR_GRID,
-    min_trades: int = 20,
-    parallel: bool = True,
-) -> tuple[pd.DataFrame, dict[str, dict]]:
-    """
-    Sweep Target R:R from 1.0 to 10.0 (step 0.25) independently for each of
-    the 4 strategies across CPU cores.
-    """
-    rr_list = list(rr_grid)
-    fill_stats = compute_fill_rates(setups_df)
-
-    tasks = []
-    for cat in SETUP_CATEGORIES:
-        cat_trades = (
-            active_trades[active_trades["setup_type"] == cat].copy()
-            if not active_trades.empty
-            else pd.DataFrame()
-        )
-        tasks.append((cat, cat_trades, fill_stats[cat], rr_list, config, min_trades))
-
-    if parallel and len(active_trades) >= 100:
-        workers = min(len(tasks), os.cpu_count() or 1)
-        with ProcessPoolExecutor(max_workers=workers) as executor:
-            results = list(executor.map(_optimize_single_strategy_worker, tasks))
-    else:
-        results = [_optimize_single_strategy_worker(t) for t in tasks]
-
-    rows: list[dict] = []
-    optimal_by_setup: dict[str, dict] = {}
-    for cat, cat_rows, opt_dict in results:
-        rows.extend(cat_rows)
-        optimal_by_setup[cat] = opt_dict
-
-    return pd.DataFrame(rows), optimal_by_setup

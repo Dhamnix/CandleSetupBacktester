@@ -25,6 +25,14 @@
         <form id="backtestForm">
           <div class="control-group">
             <div class="group-header">
+              <label>Strategies (Auto-Discovered)</label>
+              <button type="button" id="selectAllStrategiesBtn" class="btn-ghost">Clear</button>
+            </div>
+            <div id="strategySelector" class="strategy-selector"></div>
+          </div>
+
+          <div class="control-group">
+            <div class="group-header">
               <label>Coins / Assets</label>
               <button type="button" id="selectAllCoinsBtn" class="btn-ghost">Select All (10)</button>
             </div>
@@ -165,17 +173,10 @@
           <section id="verdictBanner" class="verdict-banner"></section>
           <section class="scorecard-grid" id="scorecardGrid"></section>
 
-          <div class="strategy-filter-bar" id="strategyFilterBar">
-            <span class="filter-label">Active View:</span>
-            <button type="button" class="strat-pill active" data-strategy="all">All 4 Strategies</button>
-            <button type="button" class="strat-pill p-green" data-strategy="long_green">Green Long</button>
-            <button type="button" class="strat-pill p-amber" data-strategy="long_yellow">Yellow Long</button>
-            <button type="button" class="strat-pill p-red" data-strategy="short_red">Red Short</button>
-            <button type="button" class="strat-pill p-orange" data-strategy="short_yellow">Yellow Short</button>
-          </div>
+          <div class="strategy-filter-bar" id="strategyFilterBar"></div>
 
           <nav class="tabs">
-            <button class="tab-btn active" data-tab="tabSetups">Overview &amp; 4-Setup Matrix</button>
+            <button class="tab-btn active" data-tab="tabSetups">Strategy Leaderboard &amp; Matrix</button>
             <button class="tab-btn" data-tab="tabMfe">Max R:R &amp; Expectancy Curves</button>
             <button class="tab-btn" data-tab="tabHeatmap">Asset &amp; Timeframe Heatmap</button>
             <button class="tab-btn" data-tab="tabMl">ML Insights &amp; Feature Importance</button>
@@ -185,14 +186,14 @@
           <section id="tabSetups" class="tab-panel active">
             <div class="card">
               <div class="card-head">
-                <h3>4-Setup Comparison Matrix (Optimal R:R per Category)</h3>
-                <span class="card-sub">Pending Buy/Sell Stop • Conservative Intrabar Execution</span>
+                <h3>Global Strategy Leaderboard (Ranked by Net Profit R &amp; Expectancy)</h3>
+                <span class="card-sub">Independent Bankrolls • Optimal R:R (1.0–10.0)</span>
               </div>
               <div class="table-wrap">
                 <table id="setupTable">
                   <thead>
                     <tr>
-                      <th>Setup</th><th>Setups</th><th>Fill Rate</th><th>Active</th>
+                      <th>Rank</th><th>Strategy</th><th>Setups</th><th>Fill Rate</th><th>Active</th>
                       <th>Opt R:R</th><th>Win %</th><th>Avg Max R:R</th><th>Med Max R:R</th>
                       <th>Expectancy</th><th>Profit Factor</th><th>Net R</th>
                     </tr>
