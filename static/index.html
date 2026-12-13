@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" dir="ltr">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>CandleSetupBacktester — Quant Terminal | Dhamnix</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Vazirmatn:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/style.css" />
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 </head>
@@ -19,25 +19,25 @@
             <span class="brand-dot"></span>
             <h1>CandleSetup<span>Terminal</span></h1>
           </div>
-          <p>Setup + Momentum Filter | Dhamnix</p>
+          <p data-i18n="brandSub">Setup + Momentum Filter | Dhamnix</p>
         </div>
 
         <form id="backtestForm">
           <div class="control-group">
             <div class="group-header">
-              <label>Strategies (Auto-Discovered)</label>
-              <button type="button" id="selectAllStrategiesBtn" class="btn-ghost">Clear</button>
+              <label data-i18n="strategiesLabel">Strategies (Auto-Discovered)</label>
+              <button type="button" id="selectAllStrategiesBtn" class="btn-ghost" data-i18n="clearBtn">Clear</button>
             </div>
             <div id="strategySelector" class="strategy-selector"></div>
           </div>
 
           <div class="control-group">
             <div class="group-header">
-              <label>Coins / Assets</label>
-              <button type="button" id="selectAllCoinsBtn" class="btn-ghost">Select All (10)</button>
+              <label data-i18n="coinsLabel">Coins / Assets</label>
+              <button type="button" id="selectAllCoinsBtn" class="btn-ghost" data-i18n="selectAllCoins">Select All (10)</button>
             </div>
             <div id="coinGrid" class="coin-grid"></div>
-            <input type="text" id="customSymbols" class="mono-input" placeholder="Custom pairs: SUI/USDT, PEPE/USDT" />
+            <input type="text" id="customSymbols" class="mono-input" data-i18n-placeholder="customPairsPlaceholder" placeholder="Custom pairs: SUI/USDT, PEPE/USDT" />
 
             <div id="dropZone" class="drop-zone">
               <input type="file" id="customFiles" accept=".csv" multiple />
@@ -46,19 +46,19 @@
                 <polyline points="17 8 12 3 7 8"/>
                 <line x1="12" y1="3" x2="12" y2="15"/>
               </svg>
-              <span class="drop-title">Drop custom OHLCV .csv here or click to browse</span>
+              <span class="drop-title" data-i18n="dropCsvTitle">Drop custom OHLCV .csv here or click to browse</span>
               <div id="fileListBadge" class="file-badges hidden"></div>
             </div>
           </div>
 
           <div class="control-group">
-            <label>Timeframes</label>
+            <label data-i18n="timeframesLabel">Timeframes</label>
             <div id="timeframeGrid" class="tf-grid"></div>
           </div>
 
           <div class="control-group">
             <div class="group-header">
-              <label>Backtest Duration</label>
+              <label data-i18n="durationLabel">Backtest Duration</label>
               <span id="daysValue" class="mono-badge">90 DAYS</span>
             </div>
             <div class="preset-row">
@@ -72,27 +72,27 @@
           </div>
 
           <details class="control-group settings-box">
-            <summary>Strategy &amp; Execution Tuning</summary>
+            <summary data-i18n="tuningSummary">Strategy &amp; Execution Tuning</summary>
             <div class="settings-grid">
-              <label>main_wick_mult
+              <label><span data-i18n="paramMainWick">main_wick_mult</span>
                 <input type="number" id="mainWickMult" value="2.0" min="1.0" max="5.0" step="0.1" />
               </label>
-              <label>opp_wick_max
+              <label><span data-i18n="paramOppWick">opp_wick_max</span>
                 <input type="number" id="oppWickMax" value="2.0" min="0.5" max="5.0" step="0.1" />
               </label>
-              <label>slope_bars
+              <label><span data-i18n="paramSlopeBars">slope_bars</span>
                 <input type="number" id="slopeBars" value="1" min="1" max="10" step="1" />
               </label>
-              <label>max_trigger_wait_bars
+              <label><span data-i18n="paramMaxWait">max_trigger_wait_bars</span>
                 <input type="number" id="maxWaitBars" value="3" min="1" max="10" step="1" />
               </label>
-              <label>Taker Fee (%)
+              <label><span data-i18n="paramFee">Taker Fee (%)</span>
                 <input type="number" id="feePct" value="0.05" min="0.00" max="0.25" step="0.01" />
               </label>
-              <label>ML Threshold (0.50–0.80)
+              <label><span data-i18n="paramMlThresh">ML Threshold (0.50–0.80)</span>
                 <input type="number" id="mlThreshold" value="0.55" min="0.50" max="0.80" step="0.01" />
               </label>
-              <label>ML Model
+              <label><span data-i18n="paramMlModel">ML Model</span>
                 <select id="mlModelType">
                   <option value="lightgbm" selected>LightGBM</option>
                   <option value="random_forest">Random Forest</option>
@@ -100,7 +100,7 @@
               </label>
               <label class="toggle-pill">
                 <input type="checkbox" id="forceRefresh" />
-                <span>Force Re-Download</span>
+                <span data-i18n="forceRefreshLabel">Force Re-Download</span>
               </label>
             </div>
           </details>
@@ -110,7 +110,7 @@
       <div class="sidebar-footer">
         <button type="submit" form="backtestForm" id="runBtn" class="btn-primary">
           <span class="btn-spinner hidden" id="btnSpinner"></span>
-          <span id="btnLabel">Run Backtest &amp; Train ML</span>
+          <span id="btnLabel" data-i18n="runBtn">Run Backtest &amp; Train ML</span>
         </button>
       </div>
     </aside>
@@ -118,12 +118,16 @@
     <main class="main-content">
       <header class="top-bar">
         <div class="top-bar-left">
-          <span class="status-pill"><span class="pulse-dot"></span>CCXT Ready</span>
+          <span class="status-pill"><span class="pulse-dot"></span><span data-i18n="ccxtReady">CCXT Ready</span></span>
           <span id="configSummary" class="config-summary">3 Assets • 2 Timeframes • 90 Days</span>
           <span id="execTimeBadge" class="exec-badge hidden"></span>
         </div>
         <div class="top-bar-right">
-          <button type="button" id="topExportBtn" class="btn-export" disabled>Export CSV</button>
+          <div class="lang-toggle" id="langToggle" role="group" aria-label="Language">
+            <button type="button" class="lang-btn active" data-lang="en">EN</button>
+            <button type="button" class="lang-btn" data-lang="fa">فا</button>
+          </div>
+          <button type="button" id="topExportBtn" class="btn-export" data-i18n="exportCsv" disabled>Export CSV</button>
         </div>
       </header>
 
@@ -131,8 +135,8 @@
         <div id="loadingOverlay" class="loading-box hidden">
           <div class="spinner"></div>
           <div>
-            <strong>Executing Quant Pipeline...</strong>
-            <p>Fetching/caching OHLCV candles, computing MFE (max_rr), sweeping R:R (1.0–10.0), and training Walk-Forward ML.</p>
+            <strong data-i18n="loadingTitle">Executing Quant Pipeline...</strong>
+            <p data-i18n="loadingSub">Fetching/caching OHLCV candles, computing MFE (max_rr), sweeping R:R (1.0–10.0), and training Walk-Forward ML.</p>
           </div>
         </div>
 
@@ -142,30 +146,30 @@
         <section id="emptyState" class="hero-empty">
           <div class="hero-glow"></div>
           <div class="hero-content">
-            <span class="hero-kicker">PINE SCRIPT V6 • PENDING-TRIGGER ENGINE • WALK-FORWARD ML</span>
-            <h2>Ready to Research</h2>
-            <p>Select your assets, timeframes, and lookback window in the terminal sidebar, or launch the default benchmark immediately.</p>
+            <span class="hero-kicker" data-i18n="heroKicker">PINE SCRIPT V6 • PENDING-TRIGGER ENGINE • WALK-FORWARD ML</span>
+            <h2 data-i18n="heroTitle">Ready to Research</h2>
+            <p data-i18n="heroDesc">Select your strategies, assets, timeframes, and lookback window in the terminal sidebar, or launch the default benchmark immediately.</p>
 
             <div class="hero-cards">
               <div class="hero-card c-green">
-                <span class="badge b-long_green">LONG GREEN</span>
-                <p>Bullish hammer candle with lower wick ≥ 2× body, SMA7 inside lower wick &amp; rising slope.</p>
+                <span class="badge b-long_green" data-i18n="cardGreenTitle">LONG GREEN</span>
+                <p data-i18n="cardGreenDesc">Bullish hammer candle with lower wick ≥ 2× body, SMA7 inside lower wick &amp; rising slope.</p>
               </div>
               <div class="hero-card c-amber">
-                <span class="badge b-long_yellow">LONG YELLOW</span>
-                <p>Bearish candle meeting full long wick &amp; SMA7 support criteria — tracked separately.</p>
+                <span class="badge b-long_yellow" data-i18n="cardYellowLongTitle">LONG YELLOW</span>
+                <p data-i18n="cardYellowLongDesc">Bearish candle meeting full long wick &amp; SMA7 support criteria — tracked separately.</p>
               </div>
               <div class="hero-card c-red">
-                <span class="badge b-short_red">SHORT RED</span>
-                <p>Bearish shooting star with upper wick ≥ 2× body, SMA7 inside upper wick &amp; falling slope.</p>
+                <span class="badge b-short_red" data-i18n="cardRedShortTitle">SHORT RED</span>
+                <p data-i18n="cardRedShortDesc">Bearish shooting star with upper wick ≥ 2× body, SMA7 inside upper wick &amp; falling slope.</p>
               </div>
               <div class="hero-card c-amber">
-                <span class="badge b-short_yellow">SHORT YELLOW</span>
-                <p>Bullish candle meeting full short upper-wick &amp; SMA7 resistance criteria.</p>
+                <span class="badge b-short_yellow" data-i18n="cardYellowShortTitle">SHORT YELLOW</span>
+                <p data-i18n="cardYellowShortDesc">Bullish candle meeting full short upper-wick &amp; SMA7 resistance criteria.</p>
               </div>
             </div>
 
-            <button type="button" id="quickRunBtn" class="btn-hero">Quick Run Default (BTC/ETH/SOL • 1h/4h)</button>
+            <button type="button" id="quickRunBtn" class="btn-hero" data-i18n="quickRunBtn">Quick Run Default (BTC/ETH/SOL • 1h/4h)</button>
           </div>
         </section>
 
@@ -176,26 +180,35 @@
           <div class="strategy-filter-bar" id="strategyFilterBar"></div>
 
           <nav class="tabs">
-            <button class="tab-btn active" data-tab="tabSetups">Strategy Leaderboard &amp; Matrix</button>
-            <button class="tab-btn" data-tab="tabMfe">Max R:R &amp; Expectancy Curves</button>
-            <button class="tab-btn" data-tab="tabHeatmap">Asset &amp; Timeframe Heatmap</button>
-            <button class="tab-btn" data-tab="tabMl">ML Insights &amp; Feature Importance</button>
-            <button class="tab-btn" data-tab="tabTrades">Trade Log Explorer</button>
+            <button class="tab-btn active" data-tab="tabSetups" data-i18n="tabLeaderboard">Strategy Leaderboard &amp; Matrix</button>
+            <button class="tab-btn" data-tab="tabMfe" data-i18n="tabMfe">Max R:R &amp; Expectancy Curves</button>
+            <button class="tab-btn" data-tab="tabHeatmap" data-i18n="tabHeatmap">Asset &amp; Timeframe Heatmap</button>
+            <button class="tab-btn" data-tab="tabMl" data-i18n="tabMl">ML Insights &amp; Feature Importance</button>
+            <button class="tab-btn" data-tab="tabTrades" data-i18n="tabTrades">Trade Log Explorer</button>
           </nav>
 
           <section id="tabSetups" class="tab-panel active">
             <div class="card">
               <div class="card-head">
-                <h3>Global Strategy Leaderboard (Ranked by Net Profit R &amp; Expectancy)</h3>
-                <span class="card-sub">Independent Bankrolls • Optimal R:R (1.0–10.0)</span>
+                <h3 data-i18n="leaderboardTitle">Global Strategy Leaderboard (Ranked by Net Profit R &amp; Expectancy)</h3>
+                <span class="card-sub" data-i18n="leaderboardSub">Independent Bankrolls • Optimal R:R (1.0–10.0)</span>
               </div>
               <div class="table-wrap">
                 <table id="setupTable">
                   <thead>
                     <tr>
-                      <th>Rank</th><th>Strategy</th><th>Setups</th><th>Fill Rate</th><th>Active</th>
-                      <th>Opt R:R</th><th>Win %</th><th>Avg Max R:R</th><th>Med Max R:R</th>
-                      <th>Expectancy</th><th>Profit Factor</th><th>Net R</th>
+                      <th data-i18n="thRank">Rank</th>
+                      <th data-i18n="thStrategy">Strategy</th>
+                      <th data-i18n="thSetups">Setups</th>
+                      <th data-i18n="thFillRate">Fill Rate</th>
+                      <th data-i18n="thActive">Active</th>
+                      <th data-i18n="thOptRR">Opt R:R</th>
+                      <th data-i18n="thWinRate">Win %</th>
+                      <th data-i18n="thAvgMaxRR">Avg Max R:R</th>
+                      <th data-i18n="thMedMaxRR">Med Max R:R</th>
+                      <th data-i18n="thExpectancy">Expectancy</th>
+                      <th data-i18n="thPF">Profit Factor</th>
+                      <th data-i18n="thNetR">Net R</th>
                     </tr>
                   </thead>
                   <tbody></tbody>
@@ -226,15 +239,22 @@
           <section id="tabMl" class="tab-panel">
             <div class="card">
               <div class="card-head">
-                <h3 id="mlTitle">Walk-Forward ML Comparison</h3>
-                <span class="card-sub">TimeSeriesSplit with Exit-Time Purging</span>
+                <h3 id="mlTitle" data-i18n="mlTitleDefault">Walk-Forward ML Comparison</h3>
+                <span class="card-sub" data-i18n="mlSub">TimeSeriesSplit with Exit-Time Purging</span>
               </div>
               <div class="table-wrap">
                 <table id="mlTable">
                   <thead>
                     <tr>
-                      <th>Strategy</th><th>Trades</th><th>Win %</th><th>Avg Max R:R</th>
-                      <th>Expectancy (R)</th><th>Profit Factor</th><th>Max DD %</th><th>Net R</th><th>Return %</th>
+                      <th data-i18n="thStrategy">Strategy</th>
+                      <th data-i18n="thTrades">Trades</th>
+                      <th data-i18n="thWinRate">Win %</th>
+                      <th data-i18n="thAvgMaxRR">Avg Max R:R</th>
+                      <th data-i18n="thExpectancy">Expectancy (R)</th>
+                      <th data-i18n="thPF">Profit Factor</th>
+                      <th data-i18n="thMaxDD">Max DD %</th>
+                      <th data-i18n="thNetR">Net R</th>
+                      <th data-i18n="thReturnPct">Return %</th>
                     </tr>
                   </thead>
                   <tbody></tbody>
@@ -248,29 +268,30 @@
             <div class="card">
               <div class="trade-toolbar">
                 <div class="trade-filters">
-                  <input type="text" id="filterSearch" placeholder="Search symbol or TF..." />
-                  <select id="filterSetup">
-                    <option value="">All Setups</option>
-                    <option value="long_green">Green Box Long</option>
-                    <option value="long_yellow">Yellow Box Long</option>
-                    <option value="short_red">Red Box Short</option>
-                    <option value="short_yellow">Yellow Box Short</option>
-                  </select>
+                  <input type="text" id="filterSearch" data-i18n-placeholder="searchPlaceholder" placeholder="Search symbol or TF..." />
+                  <select id="filterSetup"></select>
                   <select id="filterOutcome">
-                    <option value="">All Outcomes</option>
-                    <option value="WIN">WIN</option>
-                    <option value="LOSS">LOSS</option>
+                    <option value="" data-i18n="optAllOutcomes">All Outcomes</option>
+                    <option value="WIN" data-i18n="optWin">WIN</option>
+                    <option value="LOSS" data-i18n="optLoss">LOSS</option>
                   </select>
                 </div>
-                <button type="button" id="downloadCsvBtn" class="btn-export">Download CSV</button>
+                <button type="button" id="downloadCsvBtn" class="btn-export" data-i18n="downloadCsv">Download CSV</button>
               </div>
               <div class="table-wrap tall">
                 <table id="tradeTable">
                   <thead>
                     <tr>
-                      <th>Entry Time</th><th>Symbol</th><th>TF</th><th>Setup</th>
-                      <th>Outcome</th><th>Target R:R</th><th>Max R:R</th><th>Net R</th>
-                      <th>ML Prob</th><th>Pred Max R:R</th>
+                      <th data-i18n="thEntryTime">Entry Time</th>
+                      <th data-i18n="thSymbol">Symbol</th>
+                      <th data-i18n="thTF">TF</th>
+                      <th data-i18n="thStrategy">Strategy</th>
+                      <th data-i18n="thOutcome">Outcome</th>
+                      <th data-i18n="thTargetRR">Target R:R</th>
+                      <th data-i18n="thMaxRR">Max R:R</th>
+                      <th data-i18n="thNetR">Net R</th>
+                      <th data-i18n="thMlProb">ML Prob</th>
+                      <th data-i18n="thPredMaxRR">Pred Max R:R</th>
                     </tr>
                   </thead>
                   <tbody></tbody>

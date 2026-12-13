@@ -1,3 +1,229 @@
+const TRANSLATIONS = {
+  en: {
+    brandSub: "Setup + Momentum Filter | Dhamnix",
+    strategiesLabel: "Strategies (Auto-Discovered)",
+    clearBtn: "Clear",
+    selectAllBtn: "Select All",
+    coinsLabel: "Coins / Assets",
+    selectAllCoins: "Select All (10)",
+    customPairsPlaceholder: "Custom pairs: SUI/USDT, PEPE/USDT",
+    dropCsvTitle: "Drop custom OHLCV .csv here or click to browse",
+    timeframesLabel: "Timeframes",
+    durationLabel: "Backtest Duration",
+    daysUnit: "DAYS",
+    tuningSummary: "Strategy & Execution Tuning",
+    paramMainWick: "main_wick_mult",
+    paramOppWick: "opp_wick_max",
+    paramSlopeBars: "slope_bars",
+    paramMaxWait: "max_trigger_wait_bars",
+    paramFee: "Taker Fee (%)",
+    paramMlThresh: "ML Threshold (0.50–0.80)",
+    paramMlModel: "ML Model",
+    forceRefreshLabel: "Force Re-Download",
+    runBtn: "Run Backtest & Train ML",
+    runningBtn: "Running Parallel Pipeline...",
+    ccxtReady: "CCXT Ready",
+    exportCsv: "Export CSV",
+    downloadCsv: "Download CSV",
+    loadingTitle: "Executing Quant Pipeline...",
+    loadingSub: "Fetching/caching OHLCV candles, computing MFE (max_rr), sweeping R:R (1.0–10.0), and training Walk-Forward ML.",
+    heroKicker: "PINE SCRIPT V6 • PENDING-TRIGGER ENGINE • WALK-FORWARD ML",
+    heroTitle: "Ready to Research",
+    heroDesc: "Select your strategies, assets, timeframes, and lookback window in the terminal sidebar, or launch the default benchmark immediately.",
+    cardGreenTitle: "LONG GREEN",
+    cardGreenDesc: "Bullish hammer candle with lower wick ≥ 2× body, SMA7 inside lower wick & rising slope.",
+    cardYellowLongTitle: "LONG YELLOW",
+    cardYellowLongDesc: "Bearish candle meeting full long wick & SMA7 support criteria — tracked separately.",
+    cardRedShortTitle: "SHORT RED",
+    cardRedShortDesc: "Bearish shooting star with upper wick ≥ 2× body, SMA7 inside upper wick & falling slope.",
+    cardYellowShortTitle: "SHORT YELLOW",
+    cardYellowShortDesc: "Bullish candle meeting full short upper-wick & SMA7 resistance criteria.",
+    quickRunBtn: "Quick Run Default (BTC/ETH/SOL • 1h/4h)",
+    tabLeaderboard: "Strategy Leaderboard & Matrix",
+    tabMfe: "Max R:R & Expectancy Curves",
+    tabHeatmap: "Asset & Timeframe Heatmap",
+    tabMl: "ML Insights & Feature Importance",
+    tabTrades: "Trade Log Explorer",
+    leaderboardTitle: "Global Strategy Leaderboard (Ranked by Net Profit R & Expectancy)",
+    leaderboardSub: "Independent Bankrolls • Optimal R:R (1.0–10.0)",
+    mlTitleDefault: "Walk-Forward ML Comparison",
+    mlSub: "TimeSeriesSplit with Exit-Time Purging",
+    searchPlaceholder: "Search symbol or TF...",
+    optAllStrategies: "All Strategies",
+    optAllOutcomes: "All Outcomes",
+    optWin: "WIN",
+    optLoss: "LOSS",
+    thRank: "Rank",
+    thStrategy: "Strategy",
+    thSetups: "Setups",
+    thFillRate: "Fill Rate",
+    thActive: "Active",
+    thOptRR: "Opt R:R",
+    thWinRate: "Win %",
+    thAvgMaxRR: "Avg Max R:R",
+    thMedMaxRR: "Med Max R:R",
+    thExpectancy: "Expectancy",
+    thPF: "Profit Factor",
+    thNetR: "Net R",
+    thTrades: "Trades",
+    thMaxDD: "Max DD %",
+    thReturnPct: "Return %",
+    thEntryTime: "Entry Time",
+    thSymbol: "Symbol",
+    thTF: "TF",
+    thOutcome: "Outcome",
+    thTargetRR: "Target R:R",
+    thMaxRR: "Max R:R",
+    thMlProb: "ML Prob",
+    thPredMaxRR: "Pred Max R:R",
+    verdictKicker: "POST-BACKTEST OPTIMIZATION SUMMARY",
+    verdictTitle: "Final Optimization Verdict — Optimal R:R for Maximum Profit",
+    verdictWinner: "#1 Winning Strategy",
+    verdictAvgRR: "Recommended Avg R:R",
+    verdictNetProfit: "Combined Max Net Profit",
+    verdictWeightedSimple: "Weighted • Simple Mean",
+    verdictProfitable: "Profitable",
+    verdictWR: "Win Rate",
+    activeView: "Active View:",
+    allStrategiesPill: "All Strategies",
+    lblTriggeredTrades: "Triggered Trades",
+    lblWinRate: "Win Rate",
+    lblAvgMaxRR: "Avg Max R:R (MFE)",
+    lblNetProfit: "Net Profit (R)",
+    lblExpectancy: "Expectancy",
+    lblMlBoost: "ML Win Boost",
+    chartAvgVsOpt: "Avg Max R:R (MFE) vs. Optimal Target R:R",
+    chartExpPerStrat: "Mathematical Expectancy (R) per Strategy",
+    chartMfeDist: "Max R:R (MFE) Distribution Before SL",
+    chartMfeBucket: "Max R:R Bucket",
+    chartTrades: "Trades",
+    chartWinVsRR: "Win Rate (%) vs. Target R:R (1.0 – 10.0)",
+    chartExpVsRR: "Expectancy (R) vs. Target R:R",
+    chartHeatmapAll: "Net R Heatmap Across Selected Strategies",
+    chartHeatmapSingle: "Net R Heatmap",
+    chartEquityAll: "Independent Strategy Cumulative R Equity Curves",
+    chartEquitySingle: "Raw vs. ML-Filtered OOS Equity",
+    chartFeatImp: "Top ML Feature Importances",
+    summaryFmt: (s, c, t, d) => `${s} Strategies • ${c} Assets • ${t} Timeframes • ${d} Days`,
+    execFmt: (e) => `⚡ ${e.elapsed_seconds}s • ${e.charts_count} Charts • ${e.strategies_count} Strategies • ${e.cpu_cores} Cores`,
+  },
+  fa: {
+    brandSub: "فیلتر مومنتوم و ستاپ کندلی | Dhamnix",
+    strategiesLabel: "استراتژی‌ها (شناسایی خودکار)",
+    clearBtn: "پاک کردن",
+    selectAllBtn: "انتخاب همه",
+    coinsLabel: "رمزارزها / دارایی‌ها",
+    selectAllCoins: "انتخاب همه (۱۰)",
+    customPairsPlaceholder: "جفت‌ارز دلخواه: SUI/USDT, PEPE/USDT",
+    dropCsvTitle: "فایل CSV دلخواه را اینجا بکشید یا کلیک کنید",
+    timeframesLabel: "تایم‌فریم‌ها",
+    durationLabel: "بازه زمانی بکتست",
+    daysUnit: "روز",
+    tuningSummary: "تنظیمات استراتژی و اجرا",
+    paramMainWick: "ضریب شدوی اصلی (main_wick_mult)",
+    paramOppWick: "حداکثر شدوی مخالف (opp_wick_max)",
+    paramSlopeBars: "تعداد کندل شیب (slope_bars)",
+    paramMaxWait: "حداکثر انتظار تریگر (بار)",
+    paramFee: "کارمزد تیکر (%)",
+    paramMlThresh: "آستانه اطمینان ML",
+    paramMlModel: "مدل یادگیری ماشین",
+    forceRefreshLabel: "دانلود مجدد داده‌ها",
+    runBtn: "اجرای بکتست و آموزش هوش مصنوعی",
+    runningBtn: "در حال اجرای موازی...",
+    ccxtReady: "CCXT آماده",
+    exportCsv: "خروجی CSV",
+    downloadCsv: "دانلود CSV",
+    loadingTitle: "در حال اجرای پایپ‌لاین کوانت...",
+    loadingSub: "دریافت کندل‌ها، محاسبه MFE (max_rr)، بهینه‌سازی R:R و آموزش مدل Walk-Forward ML.",
+    heroKicker: "پاین اسکریپت ۶ • موتور سفارش شرطی • یادگیری ماشین سری زمانی",
+    heroTitle: "آماده برای تحلیل و تحقیق",
+    heroDesc: "استراتژی‌ها، رمزارزها، تایم‌فریم‌ها و بازه زمانی را از منوی کناری انتخاب کنید یا تست پیش‌فرض را فوراً اجرا نمایید.",
+    cardGreenTitle: "لانگ باکس سبز",
+    cardGreenDesc: "کندل صعودی با شدوی پایینی ≥ ۲ برابر بدنه، SMA7 داخل شدوی پایینی و شیب صعودی.",
+    cardYellowLongTitle: "لانگ باکس زرد",
+    cardYellowLongDesc: "کندل نزولی با همان شروط شدوی پایینی و حمایت SMA7 — تحلیل مستقل.",
+    cardRedShortTitle: "شرت باکس قرمز",
+    cardRedShortDesc: "کندل نزولی با شدوی بالایی ≥ ۲ برابر بدنه، SMA7 داخل شدوی بالایی و شیب نزولی.",
+    cardYellowShortTitle: "شرت باکس زرد",
+    cardYellowShortDesc: "کندل صعودی با همان شروط شدوی بالایی و مقاومت SMA7.",
+    quickRunBtn: "اجرای سریع پیش‌فرض (BTC/ETH/SOL • 1h/4h)",
+    tabLeaderboard: "جدول رتبه‌بندی و ماتریس استراتژی‌ها",
+    tabMfe: "توزیع Max R:R و منحنی امید ریاضی",
+    tabHeatmap: "نقشه حرارتی دارایی و تایم‌فریم",
+    tabMl: "تحلیل ML و اهمیت ویژگی‌ها",
+    tabTrades: "کاوشگر معاملات و خروجی",
+    leaderboardTitle: "رتبه‌بندی جامع استراتژی‌ها (بر اساس سود خالص R و امید ریاضی)",
+    leaderboardSub: "سرمایه مستقل برای هر استراتژی • R:R بهینه (۱.۰ تا ۱۰.۰)",
+    mlTitleDefault: "مقایسه یادگیری ماشین Walk-Forward",
+    mlSub: "اعتبارسنجی TimeSeriesSplit با حذف نشت آینده",
+    searchPlaceholder: "جستجوی نماد یا تایم‌فریم...",
+    optAllStrategies: "همه استراتژی‌ها",
+    optAllOutcomes: "همه نتایج",
+    optWin: "سود (WIN)",
+    optLoss: "ضرر (LOSS)",
+    thRank: "رتبه",
+    thStrategy: "استراتژی",
+    thSetups: "کل ستاپ‌ها",
+    thFillRate: "نرخ فعال‌سازی",
+    thActive: "معاملات فعال",
+    thOptRR: "R:R بهینه",
+    thWinRate: "وین‌ریت %",
+    thAvgMaxRR: "میانگین Max R:R",
+    thMedMaxRR: "میانه Max R:R",
+    thExpectancy: "امید ریاضی",
+    thPF: "ضریب سود",
+    thNetR: "سود خالص (R)",
+    thTrades: "تعداد",
+    thMaxDD: "حداکثر افت %",
+    thReturnPct: "بازدهی %",
+    thEntryTime: "زمان ورود",
+    thSymbol: "نماد",
+    thTF: "تایم‌فریم",
+    thOutcome: "نتیجه",
+    thTargetRR: "R:R هدف",
+    thMaxRR: "Max R:R",
+    thMlProb: "احتمال ML",
+    thPredMaxRR: "پیش‌بینی Max R:R",
+    verdictKicker: "خلاصه نهایی بهینه‌سازی پس از بکتست",
+    verdictTitle: "نتیجه نهایی بهینه‌سازی — میانگین R:R بهینه برای حداکثر سود",
+    verdictWinner: "استراتژی برتر (#۱)",
+    verdictAvgRR: "میانگین R:R بهینه پیشنهادی",
+    verdictNetProfit: "سود خالص تجمیعی",
+    verdictWeightedSimple: "وزنی • میانگین ساده",
+    verdictProfitable: "سودده",
+    verdictWR: "وین‌ریت کل",
+    activeView: "نمای فعال:",
+    allStrategiesPill: "همه استراتژی‌ها",
+    lblTriggeredTrades: "معاملات فعال‌شده",
+    lblWinRate: "وین‌ریت",
+    lblAvgMaxRR: "میانگین حداکثر R:R",
+    lblNetProfit: "سود خالص (R)",
+    lblExpectancy: "امید ریاضی",
+    lblMlBoost: "بهبود وین‌ریت با ML",
+    chartAvgVsOpt: "میانگین Max R:R (MFE) در برابر R:R بهینه",
+    chartExpPerStrat: "امید ریاضی هر معامله (R) به تفکیک استراتژی",
+    chartMfeDist: "توزیع Max R:R (MFE) پیش از حد ضرر",
+    chartMfeBucket: "بازه Max R:R",
+    chartTrades: "تعداد معاملات",
+    chartWinVsRR: "وین‌ریت (%) در برابر R:R هدف (۱.۰ – ۱۰.۰)",
+    chartExpVsRR: "امید ریاضی (R) در برابر R:R هدف",
+    chartHeatmapAll: "نقشه حرارتی سود خالص (R) در همه استراتژی‌ها",
+    chartHeatmapSingle: "نقشه حرارتی سود خالص (R)",
+    chartEquityAll: "منحنی رشد سرمایه مستقل هر استراتژی (R)",
+    chartEquitySingle: "منحنی سرمایه خام در برابر فیلتر ML",
+    chartFeatImp: "مهم‌ترین ویژگی‌های مدل یادگیری ماشین",
+    summaryFmt: (s, c, t, d) => `${s} استراتژی • ${c} دارایی • ${t} تایم‌فریم • ${d} روز`,
+    execFmt: (e) => `⚡ ${e.elapsed_seconds} ثانیه • ${e.charts_count} چارت • ${e.strategies_count} استراتژی • ${e.cpu_cores} هسته`,
+  },
+};
+
+const STRATEGY_NAME_FA = {
+  setup_long_green: "لانگ باکس سبز",
+  setup_long_yellow: "لانگ باکس زرد",
+  setup_short_red: "شرت باکس قرمز",
+  setup_short_yellow: "شرت باکس زرد",
+};
+
 const DARK_LAYOUT = {
   paper_bgcolor: "rgba(0,0,0,0)",
   plot_bgcolor: "rgba(0,0,0,0)",
@@ -7,10 +233,66 @@ const DARK_LAYOUT = {
   margin: { t: 44, r: 20, b: 50, l: 55 },
 };
 
+let currentLang = localStorage.getItem("candle_lang") === "fa" ? "fa" : "en";
 let discoveredStrategies = [];
 let lastPayload = null;
 let lastTradeLog = [];
 let activeStrategyFilter = "all";
+
+function t(key) {
+  return (TRANSLATIONS[currentLang] && TRANSLATIONS[currentLang][key]) || TRANSLATIONS.en[key] || key;
+}
+
+function stratDisplayName(sid, fallbackName) {
+  if (currentLang === "fa" && STRATEGY_NAME_FA[sid]) {
+    return STRATEGY_NAME_FA[sid];
+  }
+  return fallbackName || sid;
+}
+
+function applyLanguage(lang) {
+  currentLang = lang === "fa" ? "fa" : "en";
+  localStorage.setItem("candle_lang", currentLang);
+  document.documentElement.lang = currentLang;
+  document.documentElement.dir = currentLang === "fa" ? "rtl" : "ltr";
+
+  document.querySelectorAll(".lang-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.lang === currentLang);
+  });
+
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    const key = el.getAttribute("data-i18n");
+    if (TRANSLATIONS[currentLang][key] !== undefined) {
+      el.textContent = t(key);
+    }
+  });
+
+  document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+    const key = el.getAttribute("data-i18n-placeholder");
+    if (TRANSLATIONS[currentLang][key] !== undefined) {
+      el.placeholder = t(key);
+    }
+  });
+
+  // Update dynamic strategy names in sidebar
+  document.querySelectorAll(".strat-name-span").forEach((el) => {
+    el.textContent = stratDisplayName(el.dataset.sid, el.dataset.orig);
+  });
+
+  updateSliderFill();
+  updateTopBarSummary();
+
+  if (lastPayload) {
+    if (lastPayload.execution_stats) {
+      document.getElementById("execTimeBadge").textContent = t("execFmt")(lastPayload.execution_stats);
+    }
+    renderVerdictBanner(lastPayload);
+    renderScorecardGrid(lastPayload);
+    renderFilterPillBar(lastPayload);
+    populateTradeSetupFilter(lastPayload);
+    renderFilteredViews(lastPayload);
+  }
+}
 
 function hexToRgba(hex, alpha) {
   const clean = (hex || "#3b82f6").replace("#", "");
@@ -33,7 +315,6 @@ async function initConfig() {
   const stratData = await stratRes.json();
   discoveredStrategies = stratData.strategies || [];
 
-  // Render Dynamic Strategy Selector grouped by `group`
   const stratContainer = document.getElementById("strategySelector");
   const groups = {};
   discoveredStrategies.forEach((s) => {
@@ -53,7 +334,7 @@ async function initConfig() {
             <label class="strat-check active" title="${s.description}">
               <input type="checkbox" name="strategy" value="${s.strategy_id}" checked />
               <span class="strat-color-dot" style="background:${s.color};box-shadow:0 0 8px ${s.color};"></span>
-              <span>${s.name}</span>
+              <span class="strat-name-span" data-sid="${s.strategy_id}" data-orig="${s.name}">${stratDisplayName(s.strategy_id, s.name)}</span>
             </label>`
             )
             .join("")}
@@ -104,15 +385,14 @@ async function initConfig() {
     }
   });
 
-  updateSliderFill();
-  updateTopBarSummary();
+  applyLanguage(currentLang);
 }
 
 function updateSliderFill() {
   const slider = document.getElementById("daysSlider");
   const pct = ((slider.value - slider.min) / (slider.max - slider.min)) * 100;
   slider.style.setProperty("--slider-pct", `${pct.toFixed(1)}%`);
-  document.getElementById("daysValue").textContent = `${slider.value} DAYS`;
+  document.getElementById("daysValue").textContent = `${slider.value} ${t("daysUnit")}`;
 }
 
 function updateTopBarSummary() {
@@ -121,11 +401,14 @@ function updateTopBarSummary() {
   const custom = document.getElementById("customSymbols").value.split(",").filter((s) => s.trim()).length;
   const tfs = document.querySelectorAll('input[name="tf"]:checked').length;
   const days = document.getElementById("daysSlider").value;
-  document.getElementById("configSummary").textContent =
-    `${strats} Strategies • ${coins + custom} Assets • ${tfs} Timeframes • ${days} Days`;
+  document.getElementById("configSummary").textContent = t("summaryFmt")(strats, coins + custom, tfs, days);
 }
 
 function setupControls() {
+  document.querySelectorAll(".lang-btn").forEach((btn) => {
+    btn.addEventListener("click", () => applyLanguage(btn.dataset.lang));
+  });
+
   const selectAllStratBtn = document.getElementById("selectAllStrategiesBtn");
   selectAllStratBtn.addEventListener("click", () => {
     const boxes = document.querySelectorAll('input[name="strategy"]');
@@ -134,7 +417,7 @@ function setupControls() {
       b.checked = !allChecked;
       b.closest(".strat-check").classList.toggle("active", b.checked);
     });
-    selectAllStratBtn.textContent = allChecked ? "Select All" : "Clear";
+    selectAllStratBtn.textContent = allChecked ? t("selectAllBtn") : t("clearBtn");
     updateTopBarSummary();
   });
 
@@ -146,7 +429,7 @@ function setupControls() {
       b.checked = !allChecked;
       b.closest(".coin-item").classList.toggle("active", b.checked);
     });
-    selectAllBtn.textContent = allChecked ? "Select All (10)" : "Clear";
+    selectAllBtn.textContent = allChecked ? t("selectAllCoins") : t("clearBtn");
     updateTopBarSummary();
   });
 
@@ -173,7 +456,6 @@ function setupControls() {
     });
   });
 
-  // Drag & Drop CSV Upload Zone
   const dropZone = document.getElementById("dropZone");
   const fileInput = document.getElementById("customFiles");
   const fileBadges = document.getElementById("fileListBadge");
@@ -206,7 +488,6 @@ function setupControls() {
     }
   });
 
-  // Tabs
   document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
@@ -241,7 +522,7 @@ document.getElementById("backtestForm").addEventListener("submit", async (e) => 
   warnBanner.classList.add("hidden");
   loading.classList.remove("hidden");
   btnSpinner.classList.remove("hidden");
-  btnLabel.textContent = "Running Parallel Pipeline...";
+  btnLabel.textContent = t("runningBtn");
   runBtn.disabled = true;
 
   try {
@@ -299,7 +580,7 @@ document.getElementById("backtestForm").addEventListener("submit", async (e) => 
 
     if (data.execution_stats) {
       const badge = document.getElementById("execTimeBadge");
-      badge.textContent = `⚡ ${data.execution_stats.elapsed_seconds}s • ${data.execution_stats.charts_count} Charts • ${data.execution_stats.strategies_count} Strategies • ${data.execution_stats.cpu_cores} Cores`;
+      badge.textContent = t("execFmt")(data.execution_stats);
       badge.classList.remove("hidden");
     }
 
@@ -318,7 +599,7 @@ document.getElementById("backtestForm").addEventListener("submit", async (e) => 
   } finally {
     loading.classList.add("hidden");
     btnSpinner.classList.add("hidden");
-    btnLabel.textContent = "Run Backtest & Train ML";
+    btnLabel.textContent = t("runBtn");
     runBtn.disabled = false;
   }
 });
@@ -333,35 +614,36 @@ function renderVerdictBanner(data) {
   const pillsHtml = Object.entries(s.per_strategy_best_rr)
     .map(([sid, item]) => {
       const isWin = winner && winner.strategy_id === sid;
-      return `<span class="verdict-pill" style="background:${hexToRgba(item.color, 0.14)};color:${item.color};border-color:${hexToRgba(item.color, 0.4)};">${isWin ? "🏆 " : ""}${item.label}: <b>${item.best_rr}R</b></span>`;
+      const dName = stratDisplayName(sid, item.label);
+      return `<span class="verdict-pill" style="background:${hexToRgba(item.color, 0.14)};color:${item.color};border-color:${hexToRgba(item.color, 0.4)};">${isWin ? "🏆 " : ""}${dName}: <b class="ltr-num">${item.best_rr}R</b></span>`;
     })
     .join("");
 
   const winnerHtml = winner
     ? `<div class="verdict-stat">
-        <span class="verdict-stat-label">#1 Winning Strategy</span>
-        <span class="verdict-stat-val" style="color:${winner.color};font-size:17px;">🏆 ${winner.name}</span>
-        <span class="verdict-stat-sub">Opt ${winner.rr_target}R • ${winner.net_r_total >= 0 ? "+" : ""}${winner.net_r_total}R (${winner.expectancy_r >= 0 ? "+" : ""}${winner.expectancy_r}R/trade)</span>
+        <span class="verdict-stat-label">${t("verdictWinner")}</span>
+        <span class="verdict-stat-val" style="color:${winner.color};font-size:17px;">🏆 ${stratDisplayName(winner.strategy_id, winner.name)}</span>
+        <span class="verdict-stat-sub ltr-num">Opt ${winner.rr_target}R • ${winner.net_r_total >= 0 ? "+" : ""}${winner.net_r_total}R (${winner.expectancy_r >= 0 ? "+" : ""}${winner.expectancy_r}R/trade)</span>
       </div>`
     : "";
 
   el.innerHTML = `
     <div class="verdict-left">
-      <span class="verdict-kicker">POST-BACKTEST OPTIMIZATION SUMMARY</span>
-      <h3 class="verdict-title">Final Optimization Verdict — Optimal R:R for Maximum Profit</h3>
+      <span class="verdict-kicker">${t("verdictKicker")}</span>
+      <h3 class="verdict-title">${t("verdictTitle")}</h3>
       <div class="verdict-pills">${pillsHtml}</div>
     </div>
     <div class="verdict-right">
       ${winnerHtml}
       <div class="verdict-stat">
-        <span class="verdict-stat-label">Avg Optimal R:R</span>
-        <span class="verdict-stat-val" style="color:#60a5fa;">${s.weighted_avg_rr}R</span>
-        <span class="verdict-stat-sub">Weighted • Simple Mean: ${s.simple_mean_rr}R</span>
+        <span class="verdict-stat-label">${t("verdictAvgRR")}</span>
+        <span class="verdict-stat-val ltr-num" style="color:#60a5fa;">${s.weighted_avg_rr}R</span>
+        <span class="verdict-stat-sub ltr-num">${t("verdictWeightedSimple")}: ${s.simple_mean_rr}R</span>
       </div>
       <div class="verdict-stat">
-        <span class="verdict-stat-label">Combined Net Profit</span>
-        <span class="verdict-stat-val" style="color:${netColor};">${s.combined_net_r >= 0 ? "+" : ""}${s.combined_net_r}R</span>
-        <span class="verdict-stat-sub">${s.profitable_strategies_count}/${s.total_strategies_count} Profitable • WR ${s.combined_win_rate_pct}%</span>
+        <span class="verdict-stat-label">${t("verdictNetProfit")}</span>
+        <span class="verdict-stat-val ltr-num" style="color:${netColor};">${s.combined_net_r >= 0 ? "+" : ""}${s.combined_net_r}R</span>
+        <span class="verdict-stat-sub">${s.profitable_strategies_count}/${s.total_strategies_count} ${t("verdictProfitable")} • ${t("verdictWR")} ${s.combined_win_rate_pct}%</span>
       </div>
     </div>
   `;
@@ -375,6 +657,7 @@ function renderScorecardGrid(data) {
       const sid = entry.strategy_id;
       const s = data.strategies[sid];
       const m = s.metrics;
+      const dName = stratDisplayName(sid, s.name);
       const mlBoost =
         m.ml_boost_pct !== null && m.ml_boost_pct !== undefined
           ? `${m.ml_boost_pct >= 0 ? "+" : ""}${m.ml_boost_pct}%`
@@ -386,32 +669,32 @@ function renderScorecardGrid(data) {
       return `
       <div class="strat-card" style="border-top: 3px solid ${s.color};">
         <div class="strat-card-head">
-          ${strategyBadgeHtml(`${rankBadge} ${s.name}`, s.color)}
+          ${strategyBadgeHtml(`${rankBadge} ${dName}`, s.color)}
           <span class="strat-opt-rr">Opt ${m.rr_target}R</span>
         </div>
         <div class="strat-metrics">
           <div class="sm-item">
-            <span class="sm-label">Triggered Trades</span>
+            <span class="sm-label">${t("lblTriggeredTrades")}</span>
             <span class="sm-val">${m.total_trades} <small style="color:#8b949e;font-weight:400;">(${m.trigger_fill_rate_pct}%)</small></span>
           </div>
           <div class="sm-item">
-            <span class="sm-label">Win Rate</span>
+            <span class="sm-label">${t("lblWinRate")}</span>
             <span class="sm-val">${m.win_rate_pct}%</span>
           </div>
           <div class="sm-item">
-            <span class="sm-label">Avg Max R:R</span>
+            <span class="sm-label">${t("lblAvgMaxRR")}</span>
             <span class="sm-val">${m.avg_max_rr}R</span>
           </div>
           <div class="sm-item">
-            <span class="sm-label">Net Profit (R)</span>
+            <span class="sm-label">${t("lblNetProfit")}</span>
             <span class="sm-val" style="color:${netColor}">${m.net_r_total >= 0 ? "+" : ""}${m.net_r_total}R</span>
           </div>
           <div class="sm-item">
-            <span class="sm-label">Expectancy</span>
+            <span class="sm-label">${t("lblExpectancy")}</span>
             <span class="sm-val" style="color:${expColor}">${m.expectancy_r >= 0 ? "+" : ""}${m.expectancy_r}R</span>
           </div>
           <div class="sm-item">
-            <span class="sm-label">ML Win Boost</span>
+            <span class="sm-label">${t("lblMlBoost")}</span>
             <span class="sm-val" style="color:#60a5fa">${mlBoost}</span>
           </div>
         </div>
@@ -424,13 +707,13 @@ function renderFilterPillBar(data) {
   const bar = document.getElementById("strategyFilterBar");
   const leaderboard = data.optimization_summary?.leaderboard || [];
   const pills = [
-    `<button type="button" class="strat-pill active" data-strategy="all">All Strategies (${leaderboard.length})</button>`,
+    `<button type="button" class="strat-pill ${activeStrategyFilter === "all" ? "active" : ""}" data-strategy="all">${t("allStrategiesPill")} (${leaderboard.length})</button>`,
     ...leaderboard.map(
       (entry) =>
-        `<button type="button" class="strat-pill" data-strategy="${entry.strategy_id}" style="border-color:${hexToRgba(entry.color, 0.35)};">${entry.name}</button>`
+        `<button type="button" class="strat-pill ${activeStrategyFilter === entry.strategy_id ? "active" : ""}" data-strategy="${entry.strategy_id}" style="border-color:${hexToRgba(entry.color, 0.35)};">${stratDisplayName(entry.strategy_id, entry.name)}</button>`
     ),
   ];
-  bar.innerHTML = `<span class="filter-label">Active View:</span>${pills.join("")}`;
+  bar.innerHTML = `<span class="filter-label">${t("activeView")}</span>${pills.join("")}`;
 
   bar.querySelectorAll(".strat-pill").forEach((pill) => {
     pill.addEventListener("click", () => {
@@ -445,9 +728,9 @@ function renderFilterPillBar(data) {
 function populateTradeSetupFilter(data) {
   const sel = document.getElementById("filterSetup");
   const opts = Object.values(data.strategies).map(
-    (s) => `<option value="${s.strategy_id}">${s.name}</option>`
+    (s) => `<option value="${s.strategy_id}">${stratDisplayName(s.strategy_id, s.name)}</option>`
   );
-  sel.innerHTML = `<option value="">All Strategies</option>${opts.join("")}`;
+  sel.innerHTML = `<option value="">${t("optAllStrategies")}</option>${opts.join("")}`;
 }
 
 function renderFilteredViews(data) {
@@ -462,9 +745,10 @@ function renderFilteredViews(data) {
   document.querySelector("#setupTable tbody").innerHTML = filteredBoard
     .map((r) => {
       const rankStr = r.rank === 1 ? "🏆 #1" : `#${r.rank}`;
+      const dName = stratDisplayName(r.strategy_id, r.name);
       return `<tr>
         <td><b>${rankStr}</b></td>
-        <td>${strategyBadgeHtml(r.name, r.color)}</td>
+        <td>${strategyBadgeHtml(dName, r.color)}</td>
         <td>${r.total_setups}</td>
         <td>${r.trigger_fill_rate_pct}%</td>
         <td>${r.total_trades}</td>
@@ -483,21 +767,21 @@ function renderFilteredViews(data) {
     "setupBarChart",
     [
       {
-        name: "Avg Max R:R",
-        x: activeKeys.map((k) => data.strategies[k].name),
+        name: t("thAvgMaxRR"),
+        x: activeKeys.map((k) => stratDisplayName(k, data.strategies[k].name)),
         y: activeKeys.map((k) => data.strategies[k].metrics.avg_max_rr),
         type: "bar",
         marker: { color: "#3b82f6" },
       },
       {
-        name: "Optimal R:R",
-        x: activeKeys.map((k) => data.strategies[k].name),
+        name: t("thOptRR"),
+        x: activeKeys.map((k) => stratDisplayName(k, data.strategies[k].name)),
         y: activeKeys.map((k) => data.strategies[k].metrics.rr_target),
         type: "bar",
         marker: { color: "#10b981" },
       },
     ],
-    { ...DARK_LAYOUT, barmode: "group", title: "Avg Max R:R (MFE) vs. Optimal Target R:R" },
+    { ...DARK_LAYOUT, barmode: "group", title: t("chartAvgVsOpt") },
     { responsive: true }
   );
 
@@ -505,20 +789,20 @@ function renderFilteredViews(data) {
     "setupExpChart",
     [
       {
-        x: activeKeys.map((k) => data.strategies[k].name),
+        x: activeKeys.map((k) => stratDisplayName(k, data.strategies[k].name)),
         y: activeKeys.map((k) => data.strategies[k].metrics.expectancy_r),
         type: "bar",
         marker: { color: activeKeys.map((k) => data.strategies[k].color) },
       },
     ],
-    { ...DARK_LAYOUT, title: "Mathematical Expectancy (R) per Strategy" },
+    { ...DARK_LAYOUT, title: t("chartExpPerStrat") },
     { responsive: true }
   );
 
-  // 2. Fixed Numeric Histogram Bins for Max R:R (MFE) Distribution
+  // 2. Fixed Numeric Histogram Bins
   const binLabels = data.mfe_bin_labels;
   const histTraces = activeKeys.map((k) => ({
-    name: data.strategies[k].name,
+    name: stratDisplayName(k, data.strategies[k].name),
     x: binLabels,
     y: data.strategies[k].mfe_bins.counts,
     type: "bar",
@@ -530,21 +814,21 @@ function renderFilteredViews(data) {
     {
       ...DARK_LAYOUT,
       barmode: activeKeys.length > 1 ? "group" : "stack",
-      title: "Max R:R (MFE) Distribution Before SL",
+      title: t("chartMfeDist"),
       xaxis: {
         ...DARK_LAYOUT.xaxis,
         type: "category",
         categoryorder: "array",
         categoryarray: binLabels,
-        title: "Max R:R Bucket",
+        title: t("chartMfeBucket"),
       },
-      yaxis: { ...DARK_LAYOUT.yaxis, title: "Trades" },
+      yaxis: { ...DARK_LAYOUT.yaxis, title: t("chartTrades") },
     },
     { responsive: true }
   );
 
   const winTraces = activeKeys.map((k) => ({
-    name: data.strategies[k].name,
+    name: stratDisplayName(k, data.strategies[k].name),
     x: data.strategies[k].rr_curve.rr,
     y: data.strategies[k].rr_curve.win_rate,
     mode: "lines",
@@ -553,12 +837,12 @@ function renderFilteredViews(data) {
   Plotly.newPlot(
     "rrWinChart",
     winTraces,
-    { ...DARK_LAYOUT, title: "Win Rate (%) vs. Target R:R (1.0 – 10.0)" },
+    { ...DARK_LAYOUT, title: t("chartWinVsRR") },
     { responsive: true }
   );
 
   const expTraces = activeKeys.map((k) => ({
-    name: data.strategies[k].name,
+    name: stratDisplayName(k, data.strategies[k].name),
     x: data.strategies[k].rr_curve.rr,
     y: data.strategies[k].rr_curve.expectancy,
     mode: "lines",
@@ -567,7 +851,7 @@ function renderFilteredViews(data) {
   Plotly.newPlot(
     "rrExpChart",
     expTraces,
-    { ...DARK_LAYOUT, title: "Expectancy (R) vs. Target R:R" },
+    { ...DARK_LAYOUT, title: t("chartExpVsRR") },
     { responsive: true }
   );
 
@@ -590,8 +874,8 @@ function renderFilteredViews(data) {
       ...DARK_LAYOUT,
       title:
         activeStrategyFilter === "all"
-          ? "Net R Heatmap Across Selected Strategies"
-          : `${data.strategies[activeStrategyFilter].name} — Net R Heatmap`,
+          ? t("chartHeatmapAll")
+          : `${stratDisplayName(activeStrategyFilter, data.strategies[activeStrategyFilter].name)} — ${t("chartHeatmapSingle")}`,
     },
     { responsive: true }
   );
@@ -603,7 +887,7 @@ function renderFilteredViews(data) {
       if (!rawTrace) return [];
       return [
         {
-          name: rawTrace.name,
+          name: stratDisplayName(k, data.strategies[k].name),
           x: rawTrace.x,
           y: rawTrace.y,
           mode: "lines",
@@ -612,10 +896,10 @@ function renderFilteredViews(data) {
       ];
     });
   } else {
-    eqTraces = data.strategies[activeStrategyFilter].equity_traces.map((t, idx) => ({
-      name: t.name,
-      x: t.x,
-      y: t.y,
+    eqTraces = data.strategies[activeStrategyFilter].equity_traces.map((tr, idx) => ({
+      name: tr.name,
+      x: tr.x,
+      y: tr.y,
       mode: "lines",
       line: { width: 2.4, color: idx === 0 ? "#3b82f6" : "#10b981" },
     }));
@@ -628,8 +912,8 @@ function renderFilteredViews(data) {
       ...DARK_LAYOUT,
       title:
         activeStrategyFilter === "all"
-          ? "Independent Strategy Cumulative R Equity Curves"
-          : `${data.strategies[activeStrategyFilter].name} — Raw vs. ML-Filtered OOS Equity`,
+          ? t("chartEquityAll")
+          : `${stratDisplayName(activeStrategyFilter, data.strategies[activeStrategyFilter].name)} — ${t("chartEquitySingle")}`,
     },
     { responsive: true }
   );
@@ -643,9 +927,9 @@ function renderFilteredViews(data) {
     const strat = data.strategies[k];
     const ml = strat.ml;
     if (!ml) return;
-    mlTitleParts.push(`${strat.name} AUC=${ml.auc} (MAE=${ml.reg_mae}R)`);
+    mlTitleParts.push(`${stratDisplayName(k, strat.name)} AUC=${ml.auc} (MAE=${ml.reg_mae}R)`);
     ml.comparison.forEach((r) => {
-      mlRows.push({ stratName: strat.name, stratColor: strat.color, ...r });
+      mlRows.push({ sid: k, stratName: stratDisplayName(k, strat.name), stratColor: strat.color, ...r });
     });
     if (activeStrategyFilter !== "all" || featImpData.features.length === 0) {
       featImpData = ml.feature_importances;
@@ -654,13 +938,13 @@ function renderFilteredViews(data) {
 
   document.getElementById("mlTitle").textContent =
     mlTitleParts.length > 0
-      ? `Independent Walk-Forward ML (${mlTitleParts.join(" • ")})`
-      : "Walk-Forward ML (Need ≥ 25 trades per strategy)";
+      ? `${t("mlTitleDefault")} (${mlTitleParts.join(" • ")})`
+      : t("mlTitleDefault");
 
   document.querySelector("#mlTable tbody").innerHTML = mlRows
     .map(
       (r) => `<tr>
-      <td>${strategyBadgeHtml(r.stratName, r.stratColor)} <b style="margin-left:6px;">${r.strategy}</b></td>
+      <td>${strategyBadgeHtml(r.stratName, r.stratColor)} <b style="margin-inline-start:6px;">${r.strategy}</b></td>
       <td>${r.total_trades}</td>
       <td>${r.win_rate_pct}%</td>
       <td>${r.avg_max_rr}R</td>
@@ -694,8 +978,8 @@ function renderFilteredViews(data) {
       margin: { t: 44, r: 20, b: 40, l: 170 },
       title:
         activeStrategyFilter === "all"
-          ? "Top ML Feature Importances"
-          : `${data.strategies[activeStrategyFilter].name} — Top ML Feature Importances`,
+          ? t("chartFeatImp")
+          : `${stratDisplayName(activeStrategyFilter, data.strategies[activeStrategyFilter].name)} — ${t("chartFeatImp")}`,
     },
     { responsive: true }
   );
@@ -723,7 +1007,7 @@ function renderTradeTable() {
       <td>${r.entry_time}</td>
       <td><b>${r.symbol}</b></td>
       <td>${r.timeframe}</td>
-      <td>${strategyBadgeHtml(r.strategy_name, r.color)}</td>
+      <td>${strategyBadgeHtml(stratDisplayName(r.strategy_id, r.strategy_name), r.color)}</td>
       <td class="${r.outcome === "WIN" ? "win-txt" : "loss-txt"}">${r.outcome}</td>
       <td>${r.rr_target}R</td>
       <td>${r.max_rr}R</td>
