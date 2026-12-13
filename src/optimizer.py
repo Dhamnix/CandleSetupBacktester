@@ -44,6 +44,64 @@ EXIT_TUNE_SPACE = {
 }
 
 
+def compute_strategy_score(
+    net_profit_r: float,
+    max_dd_r: float,
+    expectancy_r: float,
+    profit_factor: float,
+    trades_count: int,
+) -> dict[str, Any]:
+    """
+    Drawdown-penalized risk-adjusted Strategy Score (0-100).
+    Rewards Net Profit/Recovery Factor, Expectancy & Profit Factor while
+    steeply penalizing Max Drawdown > 10R and low sample sizes (< 40 trades).
+    """
+    dd_abs = max(1.0, abs(float(max_dd_r)))
+    recovery_factor = round(float(net_profit_r) / dd_abs, 2)
+
+    if dd_abs <= 10.0:
+        dd_penalty = 1.0
+    elif dd_abs <= 20.0:
+        dd_penalty = 1.0 - 0.025 * (dd_abs - 10.0)
+    else:
+        dd_penalty = 0.75 * ((20.0 / dd_abs) ** 1.5)
+    dd_penalty = round(max(0.0, dd_penalty), 4)
+
+    if net_profit_r <= 0.0 or trades_count <= 0:
+        return {
+            "score": 0.0,
+            "grade": "F",
+            "recovery_factor": recovery_factor,
+            "dd_penalty": dd_penalty,
+        }
+
+    sample_weight = min(1.0, float(trades_count) / 40.0)
+    raw = (
+        recovery_factor * 18.0
+        + max(0.0, float(expectancy_r)) * 20.0
+        + max(0.0, float(profit_factor) - 1.0) * 15.0
+    ) * dd_penalty * sample_weight
+    score = round(max(0.0, min(100.0, raw)), 1)
+
+    if score >= 75.0:
+        grade = "A+"
+    elif score >= 55.0:
+        grade = "A"
+    elif score >= 35.0:
+        grade = "B"
+    elif score >= 15.0:
+        grade = "C"
+    else:
+        grade = "D"
+
+    return {
+        "score": score,
+        "grade": grade,
+        "recovery_factor": recovery_factor,
+        "dd_penalty": dd_penalty,
+    }
+
+
 def format_exit_plan_label(
     be_trigger_rr: float,
     tp1_rr: float,
@@ -116,11 +174,22 @@ def _optimize_single_strategy_worker(
             sqn = round(float(np.sqrt(n_tr) * (m["expectancy_r"] / r_std)), 2) if r_std > 1e-9 else 0.0
         else:
             sqn = 0.0
+        sc_info = compute_strategy_score(
+            m["net_r_total"],
+            m["max_drawdown_r"],
+            m["expectancy_r"],
+            m["profit_factor"],
+            n_tr,
+        )
         strat_rows.append(
             {
                 "strategy_id": sid,
                 "strategy_name": label,
                 "rr_target": float(rr),
+                "strategy_score": sc_info["score"],
+                "strategy_grade": sc_info["grade"],
+                "recovery_factor": sc_info["recovery_factor"],
+                "dd_penalty": sc_info["dd_penalty"],
                 "total_setups": f_stat["total_setups"],
                 "canceled_sl_breached": f_stat["canceled_sl_breached"],
                 "expired": f_stat["expired"],
@@ -140,6 +209,10 @@ def _optimize_single_strategy_worker(
             "rr_target": 2.0,
             "robust_rr": 2.0,
             "sqn": 0.0,
+            "strategy_score": 0.0,
+            "strategy_grade": "F",
+            "recovery_factor": 0.0,
+            "dd_penalty": 1.0,
             "total_setups": f_stat["total_setups"],
             "canceled_sl_breached": f_stat["canceled_sl_breached"],
             "expired": f_stat["expired"],
@@ -160,8 +233,8 @@ def _optimize_single_strategy_worker(
         }
     else:
         best = eligible.sort_values(
-            by=["net_r_total", "expectancy_r", "win_rate_pct"],
-            ascending=[False, False, False],
+            by=["strategy_score", "net_r_total", "expectancy_r", "win_rate_pct"],
+            ascending=[False, False, False, False],
         ).iloc[0]
         robust_best = eligible.sort_values(
             by=["sqn", "net_r_total"],
@@ -171,6 +244,10 @@ def _optimize_single_strategy_worker(
             "rr_target": float(best["rr_target"]),
             "robust_rr": float(robust_best["rr_target"]),
             "sqn": float(best["sqn"]),
+            "strategy_score": float(best["strategy_score"]),
+            "strategy_grade": str(best["strategy_grade"]),
+            "recovery_factor": float(best["recovery_factor"]),
+            "dd_penalty": float(best["dd_penalty"]),
             "total_setups": int(best["total_setups"]),
             "canceled_sl_breached": int(best["canceled_sl_breached"]),
             "expired": int(best["expired"]),
@@ -320,6 +397,13 @@ def _optimize_granular_slice_worker(
         by=["net_r_total", "expectancy_r", "win_rate_pct"],
         ascending=[False, False, False],
     ).iloc[0]
+    sc_chart = compute_strategy_score(
+        float(best["net_r_total"]),
+        float(best["max_drawdown_r"]),
+        float(best["expectancy_r"]),
+        float(best["profit_factor"]),
+        int(best["total_trades"]),
+    )
 
     return {
         "strategy_id": sid,
@@ -327,6 +411,10 @@ def _optimize_granular_slice_worker(
         "strategy_color": s_color,
         "symbol": symbol,
         "timeframe": timeframe,
+        "strategy_score": sc_chart["score"],
+        "strategy_grade": sc_chart["grade"],
+        "recovery_factor": sc_chart["recovery_factor"],
+        "dd_penalty": sc_chart["dd_penalty"],
         "total_setups": total_setups,
         "canceled_sl_breached": canceled_cnt,
         "triggered_trades": int(best["total_trades"]),
@@ -605,7 +693,11 @@ def _optimize_multistage_exit_worker(
                     max_dd = float(np.max(peak - cum))
                     exp_r = float(arr.mean())
                     wr_pct = round((wins / len(arr)) * 100.0, 2)
-                    score = (net_total, -max_dd, exp_r)
+                    pos_r = float(arr[arr > 0.0].sum())
+                    neg_r = float(np.abs(arr[arr < 0.0]).sum())
+                    pf_ex = (pos_r / neg_r) if neg_r > 0.0 else (999.0 if pos_r > 0.0 else 0.0)
+                    ex_sc = compute_strategy_score(net_total, max_dd, exp_r, pf_ex, len(arr))
+                    score = (ex_sc["score"], net_total, -max_dd, exp_r)
                     if score > best_score:
                         best_score = score
                         best_cfg = {
@@ -697,7 +789,7 @@ def auto_tune_strategies(
         trades_by_sid: dict[str, list[dict[str, Any]]],
     ) -> None:
         for sid, m in res_by_sid.items():
-            sc = (m["net_r_total"], m["expectancy_r"], m["win_rate_pct"])
+            sc = (m.get("strategy_score", 0.0), m["net_r_total"], m["expectancy_r"])
             if sid not in best_metrics or sc > best_score[sid]:
                 best_score[sid] = sc
                 best_params[sid] = dict(combo)
@@ -710,6 +802,11 @@ def auto_tune_strategies(
                     "strategy_id": sid,
                     "strategy_name": meta["name"],
                     "strategy_color": meta["color"],
+                    "strategy_score": m.get("strategy_score", 0.0),
+                    "strategy_grade": m.get("strategy_grade", "F"),
+                    "recovery_factor": m.get("recovery_factor", 0.0),
+                    "dd_penalty": m.get("dd_penalty", 1.0),
+                    "max_drawdown_r": m.get("max_drawdown_r", 0.0),
                     "main_wick_mult": combo["main_wick_mult"],
                     "opp_wick_max": combo["opp_wick_max"],
                     "slope_bars": combo["slope_bars"],
@@ -747,7 +844,7 @@ def auto_tune_strategies(
                     progress_cb(idx, len(tasks))
 
     tune_history.sort(
-        key=lambda r: (r["net_profit_r"], r["expectancy_r"], r["win_rate_pct"]),
+        key=lambda r: (r.get("strategy_score", 0.0), r["net_profit_r"], r["expectancy_r"]),
         reverse=True,
     )
 
@@ -836,7 +933,7 @@ def build_strategy_leaderboard(
             }
         )
     entries.sort(
-        key=lambda r: (r["net_r_total"], r["expectancy_r"], r["win_rate_pct"]),
+        key=lambda r: (r.get("strategy_score", 0.0), r["net_r_total"], r["expectancy_r"]),
         reverse=True,
     )
     for idx, entry in enumerate(entries, start=1):
@@ -914,6 +1011,10 @@ def compute_final_optimization_summary(
             "label": strategies_meta.get(sid, {}).get("name", sid),
             "color": strategies_meta.get(sid, {}).get("color", "#3b82f6"),
             "best_rr": optimal_by_strategy[sid].get("rr_target", 0.0),
+            "strategy_score": optimal_by_strategy[sid].get("strategy_score", 0.0),
+            "strategy_grade": optimal_by_strategy[sid].get("strategy_grade", "F"),
+            "recovery_factor": optimal_by_strategy[sid].get("recovery_factor", 0.0),
+            "dd_penalty": optimal_by_strategy[sid].get("dd_penalty", 1.0),
             "net_r": optimal_by_strategy[sid].get("net_r_total", 0.0),
             "expectancy_r": optimal_by_strategy[sid].get("expectancy_r", 0.0),
             "trades": optimal_by_strategy[sid].get("total_trades", 0),

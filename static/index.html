@@ -234,10 +234,11 @@
 
               <div class="gm-sort-bar" id="gmSortPills">
                 <span class="filter-label" data-i18n="gmSortBy">Sort By:</span>
-                <button type="button" class="gm-sort-pill active" data-sort="net_profit_r" data-i18n="sortNetProfit">Net Profit (R) ▼</button>
+                <button type="button" class="gm-sort-pill active" data-sort="strategy_score" data-i18n="sortScore">Score ▼</button>
+                <button type="button" class="gm-sort-pill" data-sort="net_profit_r" data-i18n="sortNetProfit">Net Profit (R)</button>
+                <button type="button" class="gm-sort-pill" data-sort="max_drawdown_r" data-i18n="sortLowestDD">Lowest Drawdown</button>
                 <button type="button" class="gm-sort-pill" data-sort="optimal_rr" data-i18n="sortOptRR">Optimal R:R</button>
                 <button type="button" class="gm-sort-pill" data-sort="win_rate_pct" data-i18n="sortWinRate">Win Rate %</button>
-                <button type="button" class="gm-sort-pill" data-sort="avg_max_rr" data-i18n="sortAvgMfe">Avg Max R:R</button>
                 <button type="button" class="gm-sort-pill" data-sort="expectancy_r" data-i18n="sortExpectancy">Expectancy R</button>
               </div>
 
@@ -266,6 +267,7 @@
                   <thead>
                     <tr>
                       <th class="sortable" data-sort="strategy_name" data-i18n="thStrategy">Strategy</th>
+                      <th class="sortable" data-sort="strategy_score" data-i18n="thScore">Score</th>
                       <th class="sortable" data-sort="symbol" data-i18n="thSymbol">Symbol</th>
                       <th class="sortable" data-sort="timeframe" data-i18n="thTF">TF</th>
                       <th class="sortable" data-sort="triggered_trades" data-i18n="thTradesFill">Trades (Fill %)</th>
@@ -293,6 +295,7 @@
                     <tr>
                       <th data-i18n="thRank">Rank</th>
                       <th data-i18n="thStrategy">Strategy</th>
+                      <th data-i18n="thScore">Score</th>
                       <th data-i18n="thSetups">Setups</th>
                       <th data-i18n="thCanceled">Canceled (SL Pre-Trigger)</th>
                       <th data-i18n="thFillRate">Fill Rate</th>
@@ -344,6 +347,7 @@
                       <tr>
                         <th class="sortable" data-sort="combination_id">#ID</th>
                         <th class="sortable" data-sort="strategy_name" data-i18n="thStrategy">Strategy</th>
+                        <th class="sortable" data-sort="strategy_score" data-i18n="thScore">Score</th>
                         <th class="sortable" data-sort="main_wick_mult">wick_mult</th>
                         <th class="sortable" data-sort="opp_wick_max">opp_max</th>
                         <th class="sortable" data-sort="slope_bars">slope</th>

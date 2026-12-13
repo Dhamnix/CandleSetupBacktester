@@ -26,6 +26,13 @@ const TRANSLATIONS = {
     paramMaxWait: "max_trigger_wait_bars",
     thMinSlope: "min_slope",
     thExitPlan: "Exit Plan",
+    thScore: "Score",
+    sortScore: "Score ▼",
+    sortLowestDD: "Lowest Drawdown",
+    lblMaxDDR: "Max DD (R)",
+    lblRecoveryFactor: "Recovery",
+    highDdWarn: "High DD",
+    scoreTooltip: "Risk-adjusted score (0–100) rewarding Net Profit & Expectancy while heavily penalizing Max Drawdown > 10R and low sample sizes",
     chartBeLabel: "BE Trigger",
     chartTp1Label: "TP1 (Partial)",
     chartTp2Label: "TP2 (Final)",
@@ -197,6 +204,13 @@ const TRANSLATIONS = {
     paramMaxWait: "max_trigger_wait_bars",
     thMinSlope: "حداقل شیب",
     thExitPlan: "پلن خروج",
+    thScore: "امتیاز",
+    sortScore: "امتیاز ▼",
+    sortLowestDD: "کمترین دراودان",
+    lblMaxDDR: "حداکثر دراودان",
+    lblRecoveryFactor: "ضریب ریکاوری",
+    highDdWarn: "دراودان بالا",
+    scoreTooltip: "امتیاز تعدیل‌شده با ریسک (۰ تا ۱۰۰) با پاداش به سود و امید ریاضی و جریمه سنگین برای دراودان بالای 10R و تعداد ترید کم",
     chartBeLabel: "نقطه سربه‌سر",
     chartTp1Label: "تارگت ۱ (خروج جزئی)",
     chartTp2Label: "تارگت ۲ (نهایی)",
@@ -372,10 +386,10 @@ let currentLang = localStorage.getItem("candle_lang") === "fa" ? "fa" : "en";
 let discoveredStrategies = [];
 let lastPayload = null;
 let lastTradeLog = [];
-let gmSortCol = "net_profit_r";
+let gmSortCol = "strategy_score";
 let gmSortDir = "desc";
 let lastFilteredMatrix = [];
-let thSortCol = "net_profit_r";
+let thSortCol = "strategy_score";
 let thSortDir = "desc";
 let lastFilteredTrades = [];
 let modalTradesList = [];
@@ -688,10 +702,9 @@ function setupControls() {
         gmSortDir = gmSortDir === "desc" ? "asc" : "desc";
       } else {
         gmSortCol = col;
-        gmSortDir = "desc";
+        gmSortDir = col === "max_drawdown_r" ? "asc" : "desc";
       }
       renderGranularMatrix();
-  renderAiAdvisor(data);
     });
   });
 
@@ -702,10 +715,9 @@ function setupControls() {
         gmSortDir = gmSortDir === "desc" ? "asc" : "desc";
       } else {
         gmSortCol = col;
-        gmSortDir = "desc";
+        gmSortDir = col === "max_drawdown_r" ? "asc" : "desc";
       }
       renderGranularMatrix();
-  renderAiAdvisor(data);
     });
   });
 
@@ -970,6 +982,16 @@ function renderPeakBanner(data) {
   `;
 }
 
+function scoreBadgeHtml(score, grade, ddR = 0, showLong = false) {
+  const s = Number(score ?? 0).toFixed(1);
+  const g = String(grade || "F");
+  const clsMap = { "A+": "score-aplus", "A": "score-a", "B": "score-b", "C": "score-c", "D": "score-d", "F": "score-f" };
+  const cls = clsMap[g] || "score-f";
+  const warn = ddR > 20 && Number(score ?? 0) < 35 ? ` (${t("highDdWarn")})` : "";
+  const label = showLong ? `Score: ${s} • ${g}${warn}` : `${s} • ${g}`;
+  return `<span class="score-pill ${cls}" title="${t("scoreTooltip")}">${label}</span>`;
+}
+
 function renderScorecardGrid(data) {
   const leaderboard = data.optimization_summary?.leaderboard || [];
   const grid = document.getElementById("scorecardGrid");
@@ -986,7 +1008,7 @@ function renderScorecardGrid(data) {
       <div class="strat-card">
         <div class="strat-card-head">
           <span class="strat-name-wrap"><span class="strat-color-dot" style="background:${s.color};"></span><span>${dName}</span>${rankTag}</span>
-          <span class="strat-opt-rr">${m.rr_target}R</span>
+          ${scoreBadgeHtml(m.strategy_score, m.strategy_grade, m.max_drawdown_r, true)}
         </div>
         <div class="strat-metrics">
           <div class="sm-item">
@@ -1004,6 +1026,14 @@ function renderScorecardGrid(data) {
           <div class="sm-item">
             <span class="sm-label">${t("lblAvgMaxRR")}</span>
             <span class="sm-val">${m.avg_max_rr}R</span>
+          </div>
+          <div class="sm-item">
+            <span class="sm-label">${t("lblMaxDDR")}</span>
+            <span class="sm-val loss-txt">-${m.max_drawdown_r}R</span>
+          </div>
+          <div class="sm-item">
+            <span class="sm-label">${t("lblRecoveryFactor")}</span>
+            <span class="sm-val">${m.recovery_factor ?? 0}×</span>
           </div>
           <div class="sm-item" style="grid-column: span 2;">
             <span class="sm-label">${t("lblNetProfit")}</span>
@@ -1047,7 +1077,7 @@ function renderAutoTuneLab(data) {
       <div class="strat-card">
         <div class="strat-card-head">
           <span class="strat-name-wrap"><span class="strat-color-dot" style="background:${s.color};"></span><span>${dName}</span></span>
-          <span class="strat-opt-rr" style="color:${netColor};">${m.net_r_total >= 0 ? "+" : ""}${m.net_r_total}R</span>
+          ${scoreBadgeHtml(m.strategy_score, m.strategy_grade, m.max_drawdown_r, true)}
         </div>
         <div class="autotune-param-grid">
           <div class="sm-item"><span class="sm-label">wick_mult</span><span class="sm-val">${bp.main_wick_mult ?? "—"}</span></div>
@@ -1116,6 +1146,7 @@ function renderTuneHistoryTable() {
       return `<tr class="clickable-row" data-combo-idx="${idx}">
         <td class="num-cell">#${r.combination_id}</td>
         <td>${strategyBadgeHtml(dName, r.strategy_color)}</td>
+        <td>${scoreBadgeHtml(r.strategy_score, r.strategy_grade, r.max_drawdown_r)}</td>
         <td class="num-cell">${r.main_wick_mult}</td>
         <td class="num-cell">${r.opp_wick_max}</td>
         <td class="num-cell">${r.slope_bars}</td>
@@ -1217,6 +1248,7 @@ function renderGranularMatrix() {
       const expCls = r.expectancy_r >= 0 ? "win-txt" : "loss-txt";
       return `<tr>
         <td>${strategyBadgeHtml(dName, r.strategy_color)}</td>
+        <td>${scoreBadgeHtml(r.strategy_score, r.strategy_grade, r.max_drawdown_r)}</td>
         <td><b>${r.symbol}</b></td>
         <td class="num-cell">${r.timeframe}</td>
         <td class="num-cell">${r.triggered_trades} <small style="color:var(--muted);">(${r.fill_rate_pct}%)</small></td>
@@ -1245,6 +1277,7 @@ function renderOverviewAndCharts(data) {
       return `<tr>
         <td><span class="rank-tag ${r.rank === 1 ? "top" : ""}">#${r.rank}</span></td>
         <td>${strategyBadgeHtml(dName, r.color)}</td>
+        <td>${scoreBadgeHtml(r.strategy_score, r.strategy_grade, r.max_drawdown_r)}</td>
         <td class="num-cell">${r.total_setups}</td>
         <td class="num-cell">${r.canceled_sl_breached ?? 0}</td>
         <td class="num-cell">${r.trigger_fill_rate_pct}%</td>

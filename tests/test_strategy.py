@@ -472,6 +472,22 @@ class TestAgnosticEngineAndServer(unittest.TestCase):
         self.assertEqual(stage_p1, "TP1+BE")
         self.assertAlmostEqual(nr_p1, 2.0, places=6)
 
+    def test_drawdown_penalized_strategy_score(self) -> None:
+        from src.optimizer import compute_strategy_score
+
+        losing = compute_strategy_score(-5.0, 12.0, -0.1, 0.8, 50)
+        self.assertEqual(losing["score"], 0.0)
+        self.assertEqual(losing["grade"], "F")
+
+        clean = compute_strategy_score(30.0, 8.0, 0.5, 2.0, 60)
+        high_dd = compute_strategy_score(30.0, 60.0, 0.5, 2.0, 60)
+        self.assertGreater(clean["score"], high_dd["score"])
+        self.assertEqual(clean["dd_penalty"], 1.0)
+        self.assertLess(high_dd["dd_penalty"], 0.15)
+
+        low_sample = compute_strategy_score(30.0, 8.0, 0.5, 2.0, 10)
+        self.assertLess(low_sample["score"], clean["score"])
+
 
 if __name__ == "__main__":
     unittest.main()

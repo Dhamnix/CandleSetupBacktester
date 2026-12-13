@@ -237,7 +237,9 @@ def build_diagnostic_audit_log(
                     f"-> ExpiredWait={expired_cnt} -> Triggered={active_cnt} (FillRate={fill_rate}%)"
                 ),
                 (
-                    f"    Perf    : OptRR={m.get('rr_target')}R | WinRate={m.get('win_rate_pct')}% | "
+                    f"    Perf    : Score={m.get('strategy_score', 0.0)}/100 (Grade={m.get('strategy_grade', 'F')}, "
+                    f"RF={m.get('recovery_factor', 0.0)}, DDPenalty={m.get('dd_penalty', 1.0)}) | "
+                    f"OptRR={m.get('rr_target')}R | WinRate={m.get('win_rate_pct')}% | "
                     f"AvgMaxRR={m.get('avg_max_rr')}R | MedianMaxRR={m.get('median_max_rr')}R | "
                     f"PF={m.get('profit_factor')} | MaxDD=-{m.get('max_drawdown_r')}R | "
                     f"Expectancy={m.get('expectancy_r')}R | NetProfit={m.get('net_r_total')}R"
