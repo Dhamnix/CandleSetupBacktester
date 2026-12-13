@@ -895,6 +895,105 @@ th.sortable:hover { color: var(--text); }
   margin: 12px 0 14px;
 }
 
+/* Clickable Table Rows & Modals */
+tr.clickable-row { cursor: pointer; }
+tr.clickable-row:hover { background: rgba(79, 125, 243, 0.08); }
+.row-chart-icon { color: var(--muted); font-size: 13px; }
+tr.clickable-row:hover .row-chart-icon { color: var(--brand); }
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(9, 11, 16, 0.78);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 100;
+}
+.modal-panel {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 20px 22px;
+  width: 100%;
+  max-height: 92vh;
+  overflow-y: auto;
+}
+.modal-wide { max-width: 920px; }
+.modal-xl { max-width: 1180px; }
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+.modal-title-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.modal-sym {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.modal-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.modal-close {
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  width: 30px;
+  height: 30px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.modal-close:hover { color: var(--text); border-color: var(--border-strong); }
+
+.tv-chart-box {
+  width: 100%;
+  height: 520px;
+  margin-top: 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  direction: ltr;
+}
+
+.telemetry-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.tel-item { display: flex; flex-direction: column; gap: 3px; }
+.tel-label { font-size: 11px; color: var(--muted); }
+.tel-val {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
 @media (max-width: 980px) {
   .layout { grid-template-columns: 1fr; }
   .sidebar { position: static; height: auto; border-inline-end: none; border-bottom: 1px solid var(--border); }

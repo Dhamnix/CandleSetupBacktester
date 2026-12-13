@@ -232,7 +232,7 @@ class TestAgnosticEngineAndServer(unittest.TestCase):
 
         # Verify auto_tune_strategies returns best_params + tune_history audit log
         base_params = {sid: s.get_default_params() for sid, s in registry.items()}
-        best_p, _, tune_hist = auto_tune_strategies(
+        best_p, _, tune_hist, combo_trades_map = auto_tune_strategies(
             raw_charts=raw_charts,
             strategies=registry,
             base_params_by_strategy=base_params,
@@ -242,6 +242,7 @@ class TestAgnosticEngineAndServer(unittest.TestCase):
         )
         self.assertEqual(set(best_p.keys()), set(registry.keys()))
         self.assertEqual(len(tune_hist), 2 * len(registry))
+        self.assertEqual(len(combo_trades_map), 2 * len(registry))
         for k in ("combination_id", "strategy_id", "main_wick_mult", "optimal_rr", "net_profit_r"):
             self.assertIn(k, tune_hist[0])
 
@@ -316,6 +317,26 @@ class TestAgnosticEngineAndServer(unittest.TestCase):
         self.assertEqual(prog_json["status"], "done")
         self.assertEqual(prog_json["percent"], 100)
         self.assertIn("strategies", prog_json["result"])
+
+        # Verify GET /api/trade-chart using first trade from trade_log
+        t0 = prog_json["result"]["trade_log"][0]
+        self.assertIn("setup_ts", t0)
+        self.assertIn("max_rr_price", t0)
+        res_chart = client.get(
+            "/api/trade-chart",
+            params={
+                "symbol": t0["symbol"],
+                "timeframe": t0["timeframe"],
+                "setup_time": str(t0["setup_ts"]),
+                "exit_time": str(t0["exit_ts"]),
+                "bars_before": 10,
+                "bars_after": 10,
+            },
+        )
+        self.assertEqual(res_chart.status_code, 200)
+        chart_json = res_chart.json()
+        self.assertGreater(len(chart_json["candles"]), 0)
+        self.assertGreater(len(chart_json["sma7"]), 0)
 
 
 if __name__ == "__main__":

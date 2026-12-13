@@ -399,13 +399,14 @@ def _auto_tune_combo_worker(
         list[float],
         int,
     ],
-) -> tuple[dict[str, Any], dict[str, dict]]:
+) -> tuple[dict[str, Any], dict[str, dict], dict[str, list[dict[str, Any]]]]:
     """
     Top-level picklable worker: evaluates one parameter combo across all charts
-    and all strategies, returning per-strategy optimal R:R & metrics for that combo.
+    and all strategies, returning per-strategy optimal R:R, metrics, and compact trades.
     """
     combo, raw_charts, strat_specs, bt_cfg, rr_list, min_trades = task
     out_by_sid: dict[str, dict] = {}
+    trades_by_sid: dict[str, list[dict[str, Any]]] = {}
 
     for sid, strat_cls, base_params in strat_specs:
         strat = strat_cls()
@@ -444,7 +445,46 @@ def _auto_tune_combo_worker(
         )
         out_by_sid[sid] = opt_dict
 
-    return combo, out_by_sid
+        if not strat_trades.empty:
+            eval_df = evaluate_fixed_rr_on_trades(
+                strat_trades, target_rr=opt_dict["rr_target"], fee_rate=bt_cfg.fee_rate
+            ).sort_values("entry_time", ascending=False)
+            compact: list[dict[str, Any]] = []
+            for _, r in eval_df.head(250).iterrows():
+                ep = float(r["entry_price"])
+                one_r = float(r["one_r"])
+                compact.append(
+                    {
+                        "strategy_id": sid,
+                        "strategy_name": strat.name,
+                        "color": strat.color,
+                        "symbol": str(r["symbol"]),
+                        "timeframe": str(r["timeframe"]),
+                        "side": str(r["side"]),
+                        "setup_time": str(r["setup_time"])[:16],
+                        "entry_time": str(r["entry_time"])[:16],
+                        "exit_time": str(r["exit_time"])[:16],
+                        "setup_ts": int(pd.Timestamp(r["setup_time"]).timestamp()),
+                        "entry_ts": int(pd.Timestamp(r["entry_time"]).timestamp()),
+                        "exit_ts": int(pd.Timestamp(r["exit_time"]).timestamp()),
+                        "outcome": str(r["outcome"]).upper(),
+                        "rr_target": round(float(r["rr_target"]), 2),
+                        "max_rr": round(float(r["max_rr"]), 2),
+                        "net_r": round(float(r["net_r"]), 2),
+                        "entry_price": round(ep, 6),
+                        "sl_price": round(float(r["sl_price"]), 6),
+                        "tp_price": round(float(r["tp_price"]), 6),
+                        "max_rr_price": round(float(r["max_rr_price"]), 6),
+                        "risk_pct": round((one_r / ep) * 100.0, 2) if ep > 0 else 0.0,
+                        "ml_prob": None,
+                        "ml_pred_max_rr": None,
+                    }
+                )
+            trades_by_sid[sid] = compact
+        else:
+            trades_by_sid[sid] = []
+
+    return combo, out_by_sid, trades_by_sid
 
 
 def auto_tune_strategies(
@@ -455,11 +495,16 @@ def auto_tune_strategies(
     max_combos: int = 60,
     min_trades: int = 15,
     progress_cb: Callable[[int, int], None] | None = None,
-) -> tuple[dict[str, dict[str, Any]], dict[str, dict], list[dict[str, Any]]]:
+) -> tuple[
+    dict[str, dict[str, Any]],
+    dict[str, dict],
+    list[dict[str, Any]],
+    dict[str, list[dict[str, Any]]],
+]:
     """
     Parallel randomized grid search across parameter ranges for each strategy
     independently. Returns:
-      (best_params_by_strategy, best_opt_metrics_by_strategy, tune_history)
+      (best_params_by_strategy, best_opt_metrics_by_strategy, tune_history, combo_trades_map)
     """
     first_sid = next(iter(strategies.keys()))
     combos = _sample_auto_tune_combos(
@@ -484,8 +529,14 @@ def auto_tune_strategies(
     }
     best_metrics: dict[str, dict] = {}
     tune_history: list[dict[str, Any]] = []
+    combo_trades_map: dict[str, list[dict[str, Any]]] = {}
 
-    def _record_result(combo_idx: int, combo: dict[str, Any], res_by_sid: dict[str, dict]) -> None:
+    def _record_result(
+        combo_idx: int,
+        combo: dict[str, Any],
+        res_by_sid: dict[str, dict],
+        trades_by_sid: dict[str, list[dict[str, Any]]],
+    ) -> None:
         for sid, m in res_by_sid.items():
             sc = (m["net_r_total"], m["expectancy_r"], m["win_rate_pct"])
             if sid not in best_metrics or sc > best_score[sid]:
@@ -493,6 +544,7 @@ def auto_tune_strategies(
                 best_params[sid] = dict(combo)
                 best_metrics[sid] = m
             meta = strat_meta[sid]
+            combo_trades_map[f"{combo_idx}:{sid}"] = trades_by_sid.get(sid, [])
             tune_history.append(
                 {
                     "combination_id": combo_idx,
@@ -516,16 +568,16 @@ def auto_tune_strategies(
     workers = min(cpu_n, len(tasks))
 
     if len(tasks) == 1:
-        combo, res_by_sid = _auto_tune_combo_worker(tasks[0])
-        _record_result(1, combo, res_by_sid)
+        combo, res_by_sid, trades_by_sid = _auto_tune_combo_worker(tasks[0])
+        _record_result(1, combo, res_by_sid, trades_by_sid)
         if progress_cb:
             progress_cb(1, 1)
     else:
         with ProcessPoolExecutor(max_workers=workers) as executor:
-            for idx, (combo, res_by_sid) in enumerate(
+            for idx, (combo, res_by_sid, trades_by_sid) in enumerate(
                 executor.map(_auto_tune_combo_worker, tasks), start=1
             ):
-                _record_result(idx, combo, res_by_sid)
+                _record_result(idx, combo, res_by_sid, trades_by_sid)
                 if progress_cb:
                     progress_cb(idx, len(tasks))
 
@@ -542,7 +594,7 @@ def auto_tune_strategies(
                 base[k] = v
         full_best_params[sid] = base
 
-    return full_best_params, best_metrics, tune_history
+    return full_best_params, best_metrics, tune_history, combo_trades_map
 
 
 def build_strategy_leaderboard(

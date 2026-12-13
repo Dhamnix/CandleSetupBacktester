@@ -9,6 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Vazirmatn:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/style.css" />
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
   <div class="layout">
@@ -412,6 +413,59 @@
         </div>
       </div>
     </main>
+  </div>
+
+  <!-- Combination Trades Drill-Down Modal -->
+  <div id="comboTradesModal" class="modal-backdrop hidden">
+    <div class="modal-panel modal-wide">
+      <div class="modal-header">
+        <div>
+          <h3 id="comboModalTitle" style="margin:0;font-size:15px;">Combination Trades</h3>
+          <span id="comboModalSub" class="card-sub ltr-num"></span>
+        </div>
+        <button type="button" id="closeComboModalBtn" class="modal-close" aria-label="Close">✕</button>
+      </div>
+      <div class="table-wrap tall" style="margin-top:14px;">
+        <table id="comboTradesTable">
+          <thead>
+            <tr>
+              <th data-i18n="thEntryTime">Entry Time</th>
+              <th data-i18n="thSymbol">Symbol</th>
+              <th data-i18n="thTF">TF</th>
+              <th data-i18n="thOutcome">Outcome</th>
+              <th data-i18n="thTargetRR">Target R:R</th>
+              <th data-i18n="thMaxRR">Max R:R</th>
+              <th data-i18n="thNetR">Net R</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- TradingView Lightweight Charts Trade Replay Modal -->
+  <div id="tradeChartModal" class="modal-backdrop hidden">
+    <div class="modal-panel modal-xl">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <span id="modalSymTf" class="modal-sym">BTC/USDT • 1h</span>
+          <span id="modalStratBadge"></span>
+          <span id="modalOutcomeBadge"></span>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="prevTradeBtn" class="btn-export" title="Previous Trade (←)">← <span data-i18n="prevBtn">Prev</span></button>
+          <button type="button" id="nextTradeBtn" class="btn-export" title="Next Trade (→)"><span data-i18n="nextBtn">Next</span> →</button>
+          <button type="button" id="closeChartModalBtn" class="modal-close" title="Close (Esc)">✕</button>
+        </div>
+      </div>
+
+      <div id="tvChartContainer" class="tv-chart-box"></div>
+      <div id="tvChartError" class="banner error hidden" style="margin-top:12px;"></div>
+
+      <div id="modalTelemetry" class="telemetry-strip"></div>
+    </div>
   </div>
 
   <script src="/static/app.js"></script>

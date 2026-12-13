@@ -128,6 +128,17 @@ const TRANSLATIONS = {
     chartPeakY: "Total Net Profit (R)",
     chartPeakX: "Fixed Target R:R",
     chartPeakPortfolio: "All Portfolio Trades",
+    prevBtn: "Prev",
+    nextBtn: "Next",
+    telSetupTime: "Setup Time",
+    telEntryPrice: "Entry Price",
+    telSlPrice: "SL Price",
+    telTpPrice: "TP Price",
+    telRiskPct: "Risk (%)",
+    telMaxRR: "Max R:R Reached",
+    telNetR: "Realized Net R",
+    telMlProb: "ML Confidence",
+    comboTradesTitle: "Combination Trades",
     summaryFmt: (s, c, t, d) => `${s} Strategies • ${c} Assets • ${t} Timeframes • ${d} Days`,
     execFmt: (e) => `${e.elapsed_seconds}s • ${e.charts_count} Charts • ${e.strategies_count} Strategies • ${e.cpu_cores} Cores`,
   },
@@ -260,6 +271,17 @@ const TRANSLATIONS = {
     chartPeakY: "سود خالص کل (R)",
     chartPeakX: "R:R ثابت هدف",
     chartPeakPortfolio: "کل پورتفوی معاملات",
+    prevBtn: "قبلی",
+    nextBtn: "بعدی",
+    telSetupTime: "زمان ستاپ",
+    telEntryPrice: "قیمت ورود",
+    telSlPrice: "حد ضرر (SL)",
+    telTpPrice: "حد سود (TP)",
+    telRiskPct: "ریسک (%)",
+    telMaxRR: "حداکثر R:R",
+    telNetR: "سود خالص (R)",
+    telMlProb: "اطمینان ML",
+    comboTradesTitle: "معاملات این ترکیب پارامتر",
     summaryFmt: (s, c, t, d) => `${s} استراتژی • ${c} دارایی • ${t} تایم‌فریم • ${d} روز`,
     execFmt: (e) => `${e.elapsed_seconds} ثانیه • ${e.charts_count} چارت • ${e.strategies_count} استراتژی • ${e.cpu_cores} هسته`,
   },
@@ -299,6 +321,10 @@ let gmSortDir = "desc";
 let lastFilteredMatrix = [];
 let thSortCol = "net_profit_r";
 let thSortDir = "desc";
+let lastFilteredTrades = [];
+let modalTradesList = [];
+let modalTradeIdx = 0;
+let tvChartInstance = null;
 
 function t(key) {
   return (TRANSLATIONS[currentLang] && TRANSLATIONS[currentLang][key]) || TRANSLATIONS.en[key] || key;
@@ -638,6 +664,29 @@ function setupControls() {
   document.getElementById("quickRunBtn").addEventListener("click", () => {
     document.getElementById("backtestForm").requestSubmit();
   });
+
+  // Modals & Keyboard navigation
+  document.getElementById("closeChartModalBtn").addEventListener("click", closeTradeChartModal);
+  document.getElementById("closeComboModalBtn").addEventListener("click", () => {
+    document.getElementById("comboTradesModal").classList.add("hidden");
+  });
+  document.getElementById("prevTradeBtn").addEventListener("click", () => navigateModalTrade(-1));
+  document.getElementById("nextTradeBtn").addEventListener("click", () => navigateModalTrade(1));
+
+  document.getElementById("tradeChartModal").addEventListener("click", (e) => {
+    if (e.target.id === "tradeChartModal") closeTradeChartModal();
+  });
+  document.getElementById("comboTradesModal").addEventListener("click", (e) => {
+    if (e.target.id === "comboTradesModal") e.target.classList.add("hidden");
+  });
+
+  document.addEventListener("keydown", (e) => {
+    const modal = document.getElementById("tradeChartModal");
+    if (modal.classList.contains("hidden")) return;
+    if (e.key === "Escape") closeTradeChartModal();
+    if (e.key === "ArrowLeft") navigateModalTrade(-1);
+    if (e.key === "ArrowRight") navigateModalTrade(1);
+  });
 }
 
 function updateProgressUI(pct, message) {
@@ -944,13 +993,14 @@ function renderTuneHistoryTable() {
   });
 
   document.getElementById("tuneHistoryCount").textContent = `${filtered.length} / ${rows.length}`;
-  document.querySelector("#tuneHistoryTable tbody").innerHTML = filtered
-    .slice(0, 500)
-    .map((r) => {
+  const tbody = document.querySelector("#tuneHistoryTable tbody");
+  const visible = filtered.slice(0, 500);
+  tbody.innerHTML = visible
+    .map((r, idx) => {
       const dName = stratDisplayName(r.strategy_id, r.strategy_name);
       const netCls = r.net_profit_r >= 0 ? "win-txt" : "loss-txt";
       const expCls = r.expectancy_r >= 0 ? "win-txt" : "loss-txt";
-      return `<tr>
+      return `<tr class="clickable-row" data-combo-idx="${idx}">
         <td class="num-cell">#${r.combination_id}</td>
         <td>${strategyBadgeHtml(dName, r.strategy_color)}</td>
         <td class="num-cell">${r.main_wick_mult}</td>
@@ -966,6 +1016,13 @@ function renderTuneHistoryTable() {
       </tr>`;
     })
     .join("");
+
+  tbody.querySelectorAll("tr.clickable-row").forEach((tr) => {
+    tr.addEventListener("click", () => {
+      const idx = parseInt(tr.getAttribute("data-combo-idx"), 10);
+      openCombinationTradesModal(visible[idx]);
+    });
+  });
 }
 
 function populateTradeSetupFilter(data) {
@@ -1329,10 +1386,12 @@ function renderTradeTable() {
       (!s || r.strategy_id === s) &&
       (!o || r.outcome === o)
   );
+  lastFilteredTrades = filtered;
 
-  document.querySelector("#tradeTable tbody").innerHTML = filtered
+  const tbody = document.querySelector("#tradeTable tbody");
+  tbody.innerHTML = filtered
     .map(
-      (r) => `<tr>
+      (r, idx) => `<tr class="clickable-row" data-trade-idx="${idx}">
       <td class="num-cell">${r.entry_time}</td>
       <td><b>${r.symbol}</b></td>
       <td class="num-cell">${r.timeframe}</td>
@@ -1342,10 +1401,283 @@ function renderTradeTable() {
       <td class="num-cell">${r.max_rr}R</td>
       <td class="${r.net_r >= 0 ? "win-txt" : "loss-txt"}">${r.net_r >= 0 ? "+" : ""}${r.net_r}R</td>
       <td class="num-cell">${r.ml_prob !== null ? (r.ml_prob * 100).toFixed(1) + "%" : "—"}</td>
-      <td class="num-cell">${r.ml_pred_max_rr !== null ? r.ml_pred_max_rr + "R" : "—"}</td>
+      <td class="num-cell">${r.ml_pred_max_rr !== null ? r.ml_pred_max_rr + "R" : "—"} <span class="row-chart-icon" style="margin-inline-start:6px;">📈</span></td>
     </tr>`
     )
     .join("");
+
+  tbody.querySelectorAll("tr.clickable-row").forEach((tr) => {
+    tr.addEventListener("click", () => {
+      const idx = parseInt(tr.getAttribute("data-trade-idx"), 10);
+      openTradeChartModal(lastFilteredTrades, idx);
+    });
+  });
+}
+
+async function openCombinationTradesModal(comboRow) {
+  if (!lastPayload || !lastPayload.job_id || !comboRow) return;
+  const modal = document.getElementById("comboTradesModal");
+  document.getElementById("comboModalTitle").textContent = `${t("comboTradesTitle")} — #${comboRow.combination_id} (${stratDisplayName(comboRow.strategy_id, comboRow.strategy_name)})`;
+  document.getElementById("comboModalSub").textContent =
+    `wick:${comboRow.main_wick_mult} • opp:${comboRow.opp_wick_max} • slope:${comboRow.slope_bars} • wait:${comboRow.max_trigger_wait_bars} • Opt:${comboRow.optimal_rr}R`;
+
+  const tbody = document.querySelector("#comboTradesTable tbody");
+  tbody.innerHTML = `<tr><td colspan="8" style="color:var(--muted);">Loading...</td></tr>`;
+  modal.classList.remove("hidden");
+
+  const url = `/api/combination-trades/${lastPayload.job_id}/${comboRow.combination_id}?strategy_id=${encodeURIComponent(comboRow.strategy_id)}`;
+  const resp = await fetch(url);
+  const data = await resp.json();
+  const trades = data.trades || [];
+
+  if (trades.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="8" style="color:var(--muted);">No trades recorded for this combination.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = trades
+    .map(
+      (r, idx) => `<tr class="clickable-row" data-ct-idx="${idx}">
+      <td class="num-cell">${r.entry_time}</td>
+      <td><b>${r.symbol}</b></td>
+      <td class="num-cell">${r.timeframe}</td>
+      <td class="${r.outcome === "WIN" ? "win-txt" : "loss-txt"}">${r.outcome}</td>
+      <td class="num-cell">${r.rr_target}R</td>
+      <td class="num-cell">${r.max_rr}R</td>
+      <td class="${r.net_r >= 0 ? "win-txt" : "loss-txt"}">${r.net_r >= 0 ? "+" : ""}${r.net_r}R</td>
+      <td><span class="row-chart-icon">📈</span></td>
+    </tr>`
+    )
+    .join("");
+
+  tbody.querySelectorAll("tr.clickable-row").forEach((tr) => {
+    tr.addEventListener("click", () => {
+      const idx = parseInt(tr.getAttribute("data-ct-idx"), 10);
+      openTradeChartModal(trades, idx);
+    });
+  });
+}
+
+function closeTradeChartModal() {
+  document.getElementById("tradeChartModal").classList.add("hidden");
+  if (tvChartInstance) {
+    tvChartInstance.remove();
+    tvChartInstance = null;
+  }
+}
+
+function navigateModalTrade(delta) {
+  if (!modalTradesList.length) return;
+  const next = modalTradeIdx + delta;
+  if (next >= 0 && next < modalTradesList.length) {
+    openTradeChartModal(modalTradesList, next);
+  }
+}
+
+async function openTradeChartModal(tradesList, index) {
+  modalTradesList = tradesList;
+  modalTradeIdx = index;
+  const trade = tradesList[index];
+  if (!trade) return;
+
+  const modal = document.getElementById("tradeChartModal");
+  const container = document.getElementById("tvChartContainer");
+  const errEl = document.getElementById("tvChartError");
+  errEl.classList.add("hidden");
+  modal.classList.remove("hidden");
+
+  document.getElementById("prevTradeBtn").disabled = index <= 0;
+  document.getElementById("nextTradeBtn").disabled = index >= tradesList.length - 1;
+  document.getElementById("modalSymTf").textContent = `${trade.symbol} • ${trade.timeframe} (${trade.side || "LONG"})`;
+  document.getElementById("modalStratBadge").innerHTML = strategyBadgeHtml(
+    stratDisplayName(trade.strategy_id, trade.strategy_name),
+    trade.color
+  );
+  const outCls = trade.outcome === "WIN" ? "win-txt" : "loss-txt";
+  document.getElementById("modalOutcomeBadge").innerHTML =
+    `<span class="${outCls}">${trade.outcome} (${trade.net_r >= 0 ? "+" : ""}${trade.net_r}R)</span>`;
+
+  document.getElementById("modalTelemetry").innerHTML = `
+    <div class="tel-item"><span class="tel-label">${t("telSetupTime")}</span><span class="tel-val">${trade.setup_time || trade.entry_time}</span></div>
+    <div class="tel-item"><span class="tel-label">${t("telEntryPrice")}</span><span class="tel-val">${trade.entry_price}</span></div>
+    <div class="tel-item"><span class="tel-label">${t("telSlPrice")}</span><span class="tel-val" style="color:var(--neg);">${trade.sl_price}</span></div>
+    <div class="tel-item"><span class="tel-label">${t("telTpPrice")}</span><span class="tel-val" style="color:var(--pos);">${trade.tp_price}</span></div>
+    <div class="tel-item"><span class="tel-label">${t("telRiskPct")}</span><span class="tel-val">${trade.risk_pct ?? "—"}%</span></div>
+    <div class="tel-item"><span class="tel-label">${t("telMaxRR")}</span><span class="tel-val">${trade.max_rr}R</span></div>
+    <div class="tel-item"><span class="tel-label">${t("telNetR")}</span><span class="tel-val ${outCls}">${trade.net_r >= 0 ? "+" : ""}${trade.net_r}R</span></div>
+    <div class="tel-item"><span class="tel-label">${t("telMlProb")}</span><span class="tel-val">${trade.ml_prob !== null && trade.ml_prob !== undefined ? (trade.ml_prob * 100).toFixed(1) + "%" : "—"}</span></div>
+  `;
+
+  if (tvChartInstance) {
+    tvChartInstance.remove();
+    tvChartInstance = null;
+  }
+  container.innerHTML = "";
+
+  try {
+    const setupParam = trade.setup_ts ?? trade.setup_time ?? trade.entry_time;
+    const exitParam = trade.exit_ts ?? trade.exit_time ?? trade.entry_time;
+    const qs = new URLSearchParams({
+      symbol: trade.symbol,
+      timeframe: trade.timeframe,
+      setup_time: String(setupParam),
+      exit_time: String(exitParam),
+      bars_before: "60",
+      bars_after: "40",
+    });
+    const resp = await fetch(`/api/trade-chart?${qs.toString()}`);
+    const data = await resp.json();
+    if (!resp.ok) {
+      throw new Error(data.detail || "Failed to load chart candles");
+    }
+
+    const chart = LightweightCharts.createChart(container, {
+      width: container.clientWidth,
+      height: 520,
+      layout: {
+        background: { color: "#090b10" },
+        textColor: "#9ca3af",
+        fontFamily: "JetBrains Mono, monospace",
+      },
+      grid: {
+        vertLines: { color: "rgba(255,255,255,0.04)" },
+        horzLines: { color: "rgba(255,255,255,0.04)" },
+      },
+      crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+      timeScale: { timeVisible: true, secondsVisible: false, borderColor: "rgba(255,255,255,0.08)" },
+      rightPriceScale: { borderColor: "rgba(255,255,255,0.08)" },
+    });
+    tvChartInstance = chart;
+
+    const candles = data.candles || [];
+    const entryTs = trade.entry_ts ?? setupParam;
+    const exitTs = trade.exit_ts ?? exitParam;
+    const spanCandles = candles.filter((c) => c.time >= entryTs && c.time <= exitTs);
+
+    // Shaded TP & SL Risk/Reward Zones (Entry -> Exit)
+    if (spanCandles.length >= 2) {
+      const tpZone = chart.addBaselineSeries({
+        baseValue: { type: "price", price: trade.entry_price },
+        topFillColor1: "rgba(16, 185, 129, 0.14)",
+        topFillColor2: "rgba(16, 185, 129, 0.14)",
+        topLineColor: "rgba(16, 185, 129, 0)",
+        bottomFillColor1: "rgba(16, 185, 129, 0.14)",
+        bottomFillColor2: "rgba(16, 185, 129, 0.14)",
+        bottomLineColor: "rgba(16, 185, 129, 0)",
+        priceLineVisible: false,
+        lastValueVisible: false,
+        crosshairMarkerVisible: false,
+      });
+      tpZone.setData(spanCandles.map((c) => ({ time: c.time, value: trade.tp_price })));
+
+      const slZone = chart.addBaselineSeries({
+        baseValue: { type: "price", price: trade.entry_price },
+        topFillColor1: "rgba(239, 68, 68, 0.14)",
+        topFillColor2: "rgba(239, 68, 68, 0.14)",
+        topLineColor: "rgba(239, 68, 68, 0)",
+        bottomFillColor1: "rgba(239, 68, 68, 0.14)",
+        bottomFillColor2: "rgba(239, 68, 68, 0.14)",
+        bottomLineColor: "rgba(239, 68, 68, 0)",
+        priceLineVisible: false,
+        lastValueVisible: false,
+        crosshairMarkerVisible: false,
+      });
+      slZone.setData(spanCandles.map((c) => ({ time: c.time, value: trade.sl_price })));
+    }
+
+    const candleSeries = chart.addCandlestickSeries({
+      upColor: "#10b981",
+      downColor: "#ef4444",
+      borderUpColor: "#10b981",
+      borderDownColor: "#ef4444",
+      wickUpColor: "#10b981",
+      wickDownColor: "#ef4444",
+    });
+    candleSeries.setData(candles);
+
+    if (data.sma7 && data.sma7.length > 0) {
+      const smaSeries = chart.addLineSeries({
+        lineWidth: 2,
+        priceLineVisible: false,
+        lastValueVisible: false,
+      });
+      smaSeries.setData(data.sma7);
+    }
+
+    // Horizontal Price Lines
+    candleSeries.createPriceLine({
+      price: trade.entry_price,
+      color: "#4f7df3",
+      lineWidth: 1,
+      lineStyle: LightweightCharts.LineStyle.Dashed,
+      axisLabelVisible: true,
+      title: `Entry: ${trade.entry_price}`,
+    });
+    candleSeries.createPriceLine({
+      price: trade.sl_price,
+      color: "#ef4444",
+      lineWidth: 2,
+      lineStyle: LightweightCharts.LineStyle.Solid,
+      axisLabelVisible: true,
+      title: `SL: ${trade.sl_price}`,
+    });
+    candleSeries.createPriceLine({
+      price: trade.tp_price,
+      color: "#10b981",
+      lineWidth: 2,
+      lineStyle: LightweightCharts.LineStyle.Solid,
+      axisLabelVisible: true,
+      title: `TP (${trade.rr_target}R): ${trade.tp_price}`,
+    });
+    if (trade.max_rr_price) {
+      candleSeries.createPriceLine({
+        price: trade.max_rr_price,
+        color: "#f59e0b",
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dotted,
+        axisLabelVisible: true,
+        title: `MFE (${trade.max_rr}R)`,
+      });
+    }
+
+    // Markers (Setup, Entry, Exit)
+    const isLong = (trade.side || "LONG") === "LONG";
+    const markers = [];
+    if (trade.setup_ts) {
+      markers.push({
+        time: trade.setup_ts,
+        position: isLong ? "belowBar" : "aboveBar",
+        color: "#f59e0b",
+        shape: isLong ? "arrowUp" : "arrowDown",
+        text: "SETUP",
+      });
+    }
+    if (trade.entry_ts) {
+      markers.push({
+        time: trade.entry_ts,
+        position: isLong ? "belowBar" : "aboveBar",
+        color: "#4f7df3",
+        shape: "circle",
+        text: `ENTRY @ ${trade.entry_price}`,
+      });
+    }
+    if (trade.exit_ts) {
+      markers.push({
+        time: trade.exit_ts,
+        position: isLong ? "aboveBar" : "belowBar",
+        color: trade.outcome === "WIN" ? "#10b981" : "#ef4444",
+        shape: isLong ? "arrowDown" : "arrowUp",
+        text: trade.outcome === "WIN" ? `TP HIT (+${trade.net_r}R)` : `SL HIT (-1R)`,
+      });
+    }
+    markers.sort((a, b) => a.time - b.time);
+    candleSeries.setMarkers(markers);
+
+    chart.timeScale().fitContent();
+  } catch (err) {
+    errEl.textContent = `Chart Error: ${err.message}`;
+    errEl.classList.remove("hidden");
+  }
 }
 
 function downloadMatrixCSV() {

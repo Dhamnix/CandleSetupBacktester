@@ -262,12 +262,19 @@ def backtest_strategy_chart(
         if not config.allow_overlapping:
             next_allowed_idx = exit_idx + 1
 
+        max_rr_price = (
+            entry_price + max_rr * one_r
+            if sig == 1
+            else entry_price - max_rr * one_r
+        )
         record = {
             "strategy_id": strategy_id,
             "symbol": symbol,
             "timeframe": timeframe,
             "direction": sig,
+            "side": "LONG" if sig == 1 else "SHORT",
             "order_type": o_type,
+            "setup_time": timestamps[i],
             "signal_time": timestamps[i],
             "entry_time": timestamps[trigger_idx],
             "exit_time": timestamps[exit_idx],
@@ -277,6 +284,7 @@ def backtest_strategy_chart(
             "sl_price": sl_price,
             "one_r": one_r,
             "max_rr": max_rr,
+            "max_rr_price": max_rr_price,
         }
         for col, arr in feat_arrays.items():
             val = arr[i]

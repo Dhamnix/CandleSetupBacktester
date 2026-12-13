@@ -39,6 +39,7 @@ from src.data_fetcher import (
     DataFetcher,
     parse_ohlcv_csv,
 )
+from src.indicators import tv_sma
 from src.ml_pipeline import MLPipelineResult, run_per_strategy_walk_forward_ml
 from src.optimizer import (
     auto_tune_strategies,
@@ -65,6 +66,7 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 JOBS: dict[str, dict[str, Any]] = {}
 JOBS_LOCK = threading.Lock()
+CUSTOM_CHARTS_CACHE: dict[tuple[str, str], pd.DataFrame] = {}
 
 
 def _set_job_progress(
@@ -162,6 +164,8 @@ def _execute_pipeline_core(
         try:
             key, df = parse_ohlcv_csv(io.BytesIO(blob), filename)
             raw_charts[key] = df
+            with JOBS_LOCK:
+                CUSTOM_CHARTS_CACHE[key] = df
         except Exception as exc:
             warnings.append(f"Skipped CSV {filename}: {exc}")
 
@@ -188,6 +192,7 @@ def _execute_pipeline_core(
     bt_cfg = BacktestConfig(fee_rate=fee_rate)
     best_params_by_strategy: dict[str, dict[str, Any]] | None = None
     tune_history: list[dict[str, Any]] = []
+    combo_trades_map: dict[str, list[dict[str, Any]]] = {}
 
     # 2. Optional Advanced Auto-Tune Parameter Search
     if auto_tune:
@@ -209,7 +214,7 @@ def _execute_pipeline_core(
                 f"بهینه‌سازی خودکار پارامترها ({done} از {total} ترکیب)...",
             )
 
-        best_params_by_strategy, _, tune_history = auto_tune_strategies(
+        best_params_by_strategy, _, tune_history, combo_trades_map = auto_tune_strategies(
             raw_charts=raw_charts,
             strategies=selected_strategies,
             base_params_by_strategy=params_by_strategy,
@@ -435,21 +440,31 @@ def _execute_pipeline_core(
     for _, r in trade_df_export.sort_values("entry_time", ascending=False).head(1500).iterrows():
         sid = str(r["strategy_id"])
         meta = strategies_meta.get(sid, {})
+        ep = float(r["entry_price"])
+        one_r = float(r["one_r"])
         trade_log.append(
             {
+                "setup_time": str(r["setup_time"])[:16],
                 "entry_time": str(r["entry_time"])[:16],
+                "exit_time": str(r["exit_time"])[:16],
+                "setup_ts": int(pd.Timestamp(r["setup_time"]).timestamp()),
+                "entry_ts": int(pd.Timestamp(r["entry_time"]).timestamp()),
+                "exit_ts": int(pd.Timestamp(r["exit_time"]).timestamp()),
                 "symbol": str(r["symbol"]),
                 "timeframe": str(r["timeframe"]),
                 "strategy_id": sid,
                 "strategy_name": meta.get("name", sid),
                 "color": meta.get("color", "#3b82f6"),
+                "side": str(r["side"]),
                 "outcome": str(r["outcome"]).upper(),
                 "rr_target": round(float(r["rr_target"]), 2),
                 "max_rr": round(float(r["max_rr"]), 2),
                 "net_r": round(float(r["net_r"]), 2),
-                "entry_price": round(float(r["entry_price"]), 6),
+                "entry_price": round(ep, 6),
                 "sl_price": round(float(r["sl_price"]), 6),
                 "tp_price": round(float(r["tp_price"]), 6),
+                "max_rr_price": round(float(r["max_rr_price"]), 6),
+                "risk_pct": round((one_r / ep) * 100.0, 2) if ep > 0 else 0.0,
                 "ml_prob": round(float(r["ml_prob"]), 3)
                 if "ml_prob" in r and pd.notna(r["ml_prob"])
                 else None,
@@ -458,6 +473,11 @@ def _execute_pipeline_core(
                 else None,
             }
         )
+
+    if job_id:
+        with JOBS_LOCK:
+            if job_id in JOBS:
+                JOBS[job_id]["combo_trades"] = combo_trades_map
 
     elapsed = round(time.perf_counter() - t_start, 2)
     cpu_cores = os.cpu_count() or 1
@@ -469,6 +489,7 @@ def _execute_pipeline_core(
     _set_job_progress(job_id, 100, "done", "Complete!", "تکمیل شد!")
 
     return {
+        "job_id": job_id,
         "strategies": strategies_payload,
         "optimization_summary": optimization_summary,
         "universal_peak": universal_peak,
@@ -644,3 +665,111 @@ async def get_progress_endpoint(job_id: str) -> JSONResponse:
                 "error": job["error"],
             }
         )
+
+
+def _parse_ts_seconds(val: str) -> int:
+    try:
+        return int(float(val))
+    except ValueError:
+        return int(pd.Timestamp(val, tz="UTC").timestamp())
+
+
+@app.get("/api/trade-chart")
+async def get_trade_chart(
+    symbol: str,
+    timeframe: str,
+    setup_time: str,
+    exit_time: str,
+    bars_before: int = 60,
+    bars_after: int = 40,
+) -> JSONResponse:
+    fetcher = DataFetcher(data_dir=BASE_DIR / "data")
+    df: pd.DataFrame | None = None
+
+    with JOBS_LOCK:
+        if (symbol, timeframe) in CUSTOM_CHARTS_CACHE:
+            df = CUSTOM_CHARTS_CACHE[(symbol, timeframe)].copy()
+
+    if df is None:
+        cache_path = fetcher._cache_path(symbol, timeframe)
+        if cache_path.exists():
+            df = pd.read_csv(cache_path)
+            df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True)
+        else:
+            custom_map = fetcher.load_custom_csvs()
+            if (symbol, timeframe) in custom_map:
+                df = custom_map[(symbol, timeframe)].copy()
+
+    if df is None or df.empty:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Cached OHLCV data not found for {symbol} ({timeframe}).",
+        )
+
+    df = df.sort_values("timestamp").reset_index(drop=True)
+    ts_sec = (pd.to_datetime(df["timestamp"], utc=True).astype("int64") // 10**9).to_numpy()
+    sma7 = tv_sma(df["close"].astype(np.float64), 7)
+    sma7_up = sma7 > sma7.shift(1)
+
+    setup_sec = _parse_ts_seconds(setup_time)
+    exit_sec = _parse_ts_seconds(exit_time)
+
+    setup_idx = int(np.searchsorted(ts_sec, setup_sec, side="left"))
+    exit_idx = int(np.searchsorted(ts_sec, exit_sec, side="left"))
+    setup_idx = max(0, min(len(df) - 1, setup_idx))
+    exit_idx = max(setup_idx, min(len(df) - 1, exit_idx))
+
+    start_idx = max(0, setup_idx - max(0, bars_before))
+    end_idx = min(len(df), exit_idx + max(0, bars_after) + 1)
+
+    sliced = df.iloc[start_idx:end_idx]
+    candles = []
+    sma7_points = []
+    for idx, r in sliced.iterrows():
+        t_val = int(ts_sec[idx])
+        candles.append(
+            {
+                "time": t_val,
+                "open": float(r["open"]),
+                "high": float(r["high"]),
+                "low": float(r["low"]),
+                "close": float(r["close"]),
+            }
+        )
+        s_val = sma7.iloc[idx]
+        if pd.notna(s_val):
+            is_up = bool(sma7_up.iloc[idx]) if pd.notna(sma7_up.iloc[idx]) else True
+            sma7_points.append(
+                {
+                    "time": t_val,
+                    "value": round(float(s_val), 6),
+                    "color": "#34d399" if is_up else "#f87171",
+                }
+            )
+
+    return JSONResponse({"candles": candles, "sma7": sma7_points})
+
+
+@app.get("/api/combination-trades/{job_id}/{combination_id}")
+async def get_combination_trades(
+    job_id: str,
+    combination_id: int,
+    strategy_id: str | None = None,
+) -> JSONResponse:
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Unknown job_id")
+        combo_map: dict[str, list[dict[str, Any]]] = job.get("combo_trades") or {}
+
+    if strategy_id:
+        trades = combo_map.get(f"{combination_id}:{strategy_id}", [])
+    else:
+        trades = []
+        prefix = f"{combination_id}:"
+        for k, v in combo_map.items():
+            if k.startswith(prefix):
+                trades.extend(v)
+        trades.sort(key=lambda t: t["entry_ts"], reverse=True)
+
+    return JSONResponse({"combination_id": combination_id, "trades": trades})
