@@ -71,21 +71,25 @@
             <input type="range" id="daysSlider" min="7" max="365" value="90" step="1" />
           </div>
 
-          <details class="control-group settings-box">
+          <details class="control-group settings-box" open>
             <summary data-i18n="tuningSummary">Strategy &amp; Execution Tuning</summary>
             <div class="settings-grid">
-              <label><span data-i18n="paramMainWick">main_wick_mult</span>
+              <label class="manual-input-wrap"><span data-i18n="paramMainWick">main_wick_mult</span>
                 <input type="number" id="mainWickMult" value="2.0" min="1.0" max="5.0" step="0.1" />
               </label>
-              <label><span data-i18n="paramOppWick">opp_wick_max</span>
+              <label class="manual-input-wrap"><span data-i18n="paramOppWick">opp_wick_max</span>
                 <input type="number" id="oppWickMax" value="2.0" min="0.5" max="5.0" step="0.1" />
               </label>
-              <label><span data-i18n="paramSlopeBars">slope_bars</span>
+              <label class="manual-input-wrap"><span data-i18n="paramSlopeBars">slope_bars</span>
                 <input type="number" id="slopeBars" value="1" min="1" max="10" step="1" />
               </label>
-              <label><span data-i18n="paramMaxWait">max_trigger_wait_bars</span>
-                <input type="number" id="maxWaitBars" value="3" min="1" max="10" step="1" />
+              <label class="manual-input-wrap"><span data-i18n="paramMaxWait">max_trigger_wait_bars</span>
+                <input type="number" id="maxWaitBars" value="3" min="1" max="50" step="1" />
               </label>
+              <div id="autoTuneRangesBox" class="auto-tune-ranges hidden">
+                <div class="atr-title" data-i18n="autoTuneActiveTitle">Auto-Tune Grid Active</div>
+                <div class="ltr-num">wick: 1.5–4.0 • opp: 0.5–2.0 • slope: 1–3 • wait: 5–50</div>
+              </div>
               <label><span data-i18n="paramFee">Taker Fee (%)</span>
                 <input type="number" id="feePct" value="0.03" min="0.00" max="0.25" step="0.01" />
               </label>
@@ -152,7 +156,6 @@
         <div id="warningBanner" class="banner warn hidden"></div>
 
         <section id="emptyState" class="hero-empty">
-          <div class="hero-glow"></div>
           <div class="hero-content">
             <span class="hero-kicker" data-i18n="heroKicker">PINE SCRIPT V6 • PENDING-TRIGGER ENGINE • WALK-FORWARD ML</span>
             <h2 data-i18n="heroTitle">Ready to Research</h2>
@@ -182,67 +185,21 @@
         </section>
 
         <div id="resultsContainer" class="hidden">
-          <section id="verdictBanner" class="verdict-banner"></section>
           <section class="scorecard-grid" id="scorecardGrid"></section>
 
-          <div class="strategy-filter-bar" id="strategyFilterBar"></div>
-
           <nav class="tabs">
-            <button class="tab-btn active" data-tab="tabSetups" data-i18n="tabLeaderboard">Strategy Leaderboard &amp; Matrix</button>
-            <button class="tab-btn" data-tab="tabMfe" data-i18n="tabMfe">Max R:R &amp; Expectancy Curves</button>
-            <button class="tab-btn" data-tab="tabHeatmap" data-i18n="tabHeatmap">Strategy × Coin × TF Matrix</button>
-            <button class="tab-btn" data-tab="tabMl" data-i18n="tabMl">ML Insights &amp; Feature Importance</button>
-            <button class="tab-btn" data-tab="tabTrades" data-i18n="tabTrades">Trade Log Explorer</button>
+            <button class="tab-btn active" data-tab="tabOverview" data-i18n="tabOverview">Overview &amp; Matrix</button>
+            <button class="tab-btn" data-tab="tabAutoTune" data-i18n="tabAutoTune">Auto-Tune Lab</button>
+            <button class="tab-btn" data-tab="tabMfe" data-i18n="tabMfe">R:R &amp; MFE Curves</button>
+            <button class="tab-btn" data-tab="tabMl" data-i18n="tabMl">ML Insights</button>
+            <button class="tab-btn" data-tab="tabTrades" data-i18n="tabTrades">Trade Log</button>
           </nav>
 
-          <section id="tabSetups" class="tab-panel active">
-            <div class="card">
-              <div class="card-head">
-                <h3 data-i18n="leaderboardTitle">Global Strategy Leaderboard (Ranked by Net Profit R &amp; Expectancy)</h3>
-                <span class="card-sub" data-i18n="leaderboardSub">Independent Bankrolls • Optimal R:R (1.0–10.0)</span>
-              </div>
-              <div class="table-wrap">
-                <table id="setupTable">
-                  <thead>
-                    <tr>
-                      <th data-i18n="thRank">Rank</th>
-                      <th data-i18n="thStrategy">Strategy</th>
-                      <th data-i18n="thSetups">Setups</th>
-                      <th data-i18n="thCanceled">Canceled (SL Pre-Trigger)</th>
-                      <th data-i18n="thFillRate">Fill Rate</th>
-                      <th data-i18n="thActive">Active</th>
-                      <th data-i18n="thOptRR">Opt R:R</th>
-                      <th data-i18n="thWinRate">Win %</th>
-                      <th data-i18n="thAvgMaxRR">Avg Max R:R</th>
-                      <th data-i18n="thMedMaxRR">Med Max R:R</th>
-                      <th data-i18n="thExpectancy">Expectancy</th>
-                      <th data-i18n="thPF">Profit Factor</th>
-                      <th data-i18n="thNetR">Net R</th>
-                    </tr>
-                  </thead>
-                  <tbody></tbody>
-                </table>
-              </div>
-            </div>
-            <div class="grid-2">
-              <div class="card"><div id="setupBarChart" class="chart-box"></div></div>
-              <div class="card"><div id="setupExpChart" class="chart-box"></div></div>
-            </div>
-          </section>
-
-          <section id="tabMfe" class="tab-panel">
-            <div class="grid-2">
-              <div class="card"><div id="mfeHistChart" class="chart-box"></div></div>
-              <div class="card"><div id="rrWinChart" class="chart-box"></div></div>
-            </div>
-            <div class="card"><div id="rrExpChart" class="chart-box"></div></div>
-          </section>
-
-          <section id="tabHeatmap" class="tab-panel">
+          <section id="tabOverview" class="tab-panel active">
             <div class="card">
               <div class="card-head">
                 <h3 data-i18n="gmTitle">Granular Matrix (Strategy × Coin × TF)</h3>
-                <span id="gmCountBadge" class="card-sub ltr-num">0 Combinations</span>
+                <span id="gmCountBadge" class="card-sub ltr-num">0 / 0</span>
               </div>
 
               <div class="gm-sort-bar" id="gmSortPills">
@@ -296,17 +253,102 @@
               </div>
             </div>
 
+            <div class="card">
+              <div class="card-head">
+                <h3 data-i18n="leaderboardTitle">Global Strategy Leaderboard</h3>
+              </div>
+              <div class="table-wrap">
+                <table id="setupTable">
+                  <thead>
+                    <tr>
+                      <th data-i18n="thRank">Rank</th>
+                      <th data-i18n="thStrategy">Strategy</th>
+                      <th data-i18n="thSetups">Setups</th>
+                      <th data-i18n="thCanceled">Canceled (SL Pre-Trigger)</th>
+                      <th data-i18n="thFillRate">Fill Rate</th>
+                      <th data-i18n="thActive">Active</th>
+                      <th data-i18n="thOptRR">Opt R:R</th>
+                      <th data-i18n="thWinRate">Win %</th>
+                      <th data-i18n="thAvgMaxRR">Avg Max R:R</th>
+                      <th data-i18n="thMedMaxRR">Med Max R:R</th>
+                      <th data-i18n="thExpectancy">Expectancy</th>
+                      <th data-i18n="thPF">Profit Factor</th>
+                      <th data-i18n="thNetR">Net R</th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+
             <div class="grid-2">
               <div class="card"><div id="heatmapChart" class="chart-box"></div></div>
               <div class="card"><div id="equityChart" class="chart-box"></div></div>
             </div>
           </section>
 
+          <section id="tabAutoTune" class="tab-panel">
+            <div id="autoTuneEmpty" class="card hidden">
+              <p style="color:var(--text-secondary);margin:0;" data-i18n="autoTuneEmptyMsg">Enable "Advanced Parameter Auto-Tune" in the sidebar and run a backtest to populate the Auto-Tune Lab.</p>
+            </div>
+            <div id="autoTuneContent" class="hidden">
+              <div class="card-head" style="margin-bottom:14px;">
+                <h3 data-i18n="autoTuneBestTitle">Best Discovered Parameters per Strategy</h3>
+              </div>
+              <div id="autoTuneBestGrid" class="autotune-best-grid"></div>
+
+              <div class="card">
+                <div class="card-head">
+                  <h3 data-i18n="tuneHistoryTitle">What Was Tested — Complete Parameter Combinations Log</h3>
+                  <span id="tuneHistoryCount" class="card-sub ltr-num">0</span>
+                </div>
+                <div class="trade-toolbar">
+                  <div class="trade-filters">
+                    <select id="thFilterStrategy"></select>
+                    <input type="text" id="thFilterSearch" data-i18n-placeholder="thSearchPlaceholder" placeholder="Filter by wick / wait / ID..." />
+                  </div>
+                </div>
+                <div class="table-wrap tall">
+                  <table id="tuneHistoryTable">
+                    <thead>
+                      <tr>
+                        <th class="sortable" data-sort="combination_id">#ID</th>
+                        <th class="sortable" data-sort="strategy_name" data-i18n="thStrategy">Strategy</th>
+                        <th class="sortable" data-sort="main_wick_mult">wick_mult</th>
+                        <th class="sortable" data-sort="opp_wick_max">opp_max</th>
+                        <th class="sortable" data-sort="slope_bars">slope</th>
+                        <th class="sortable" data-sort="max_trigger_wait_bars">wait_bars</th>
+                        <th class="sortable" data-sort="optimal_rr" data-i18n="thOptRR">Opt R:R</th>
+                        <th class="sortable" data-sort="trades_count" data-i18n="thTrades">Trades</th>
+                        <th class="sortable" data-sort="win_rate_pct" data-i18n="thWinRate">Win %</th>
+                        <th class="sortable" data-sort="avg_max_rr" data-i18n="thAvgMaxRR">Avg Max R:R</th>
+                        <th class="sortable" data-sort="expectancy_r" data-i18n="thExpectancy">Expectancy</th>
+                        <th class="sortable" data-sort="net_profit_r" data-i18n="thNetR">Net R</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section id="tabMfe" class="tab-panel">
+            <div class="grid-2">
+              <div class="card"><div id="setupBarChart" class="chart-box"></div></div>
+              <div class="card"><div id="setupExpChart" class="chart-box"></div></div>
+            </div>
+            <div class="grid-2">
+              <div class="card"><div id="mfeHistChart" class="chart-box"></div></div>
+              <div class="card"><div id="rrWinChart" class="chart-box"></div></div>
+            </div>
+            <div class="card"><div id="rrExpChart" class="chart-box"></div></div>
+          </section>
+
           <section id="tabMl" class="tab-panel">
             <div class="card">
               <div class="card-head">
                 <h3 id="mlTitle" data-i18n="mlTitleDefault">Walk-Forward ML Comparison</h3>
-                <span class="card-sub" data-i18n="mlSub">TimeSeriesSplit with Exit-Time Purging</span>
               </div>
               <div class="table-wrap">
                 <table id="mlTable">

@@ -22,6 +22,7 @@ from src.backtester import (
 from src.indicators import tv_rma, tv_rsi
 from src.ml_pipeline import run_walk_forward_ml
 from src.optimizer import (
+    auto_tune_strategies,
     compute_final_optimization_summary,
     optimize_strategies,
 )
@@ -228,6 +229,21 @@ class TestAgnosticEngineAndServer(unittest.TestCase):
         ml_res = run_walk_forward_ml(evaluated, model_type="lightgbm", n_splits=3, thresholds=(0.5,))
         self.assertFalse(ml_res.oos_trades.empty)
         self.assertIn("ml_pred_max_rr", ml_res.oos_trades.columns)
+
+        # Verify auto_tune_strategies returns best_params + tune_history audit log
+        base_params = {sid: s.get_default_params() for sid, s in registry.items()}
+        best_p, _, tune_hist = auto_tune_strategies(
+            raw_charts=raw_charts,
+            strategies=registry,
+            base_params_by_strategy=base_params,
+            bt_cfg=bt_cfg,
+            max_combos=2,
+            min_trades=1,
+        )
+        self.assertEqual(set(best_p.keys()), set(registry.keys()))
+        self.assertEqual(len(tune_hist), 2 * len(registry))
+        for k in ("combination_id", "strategy_id", "main_wick_mult", "optimal_rr", "net_profit_r"):
+            self.assertIn(k, tune_hist[0])
 
     def test_fastapi_server_endpoints(self) -> None:
         from fastapi.testclient import TestClient

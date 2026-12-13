@@ -29,7 +29,7 @@ AUTO_TUNE_SPACE = {
     "main_wick_mult": [1.5, 2.0, 2.5, 3.0, 3.5, 4.0],
     "opp_wick_max": [0.5, 1.0, 1.5, 2.0],
     "slope_bars": [1, 2, 3],
-    "max_trigger_wait_bars": [5, 10, 15, 25, 35, 50],
+    "max_trigger_wait_bars": [5, 10, 20, 35, 50],
 }
 
 
@@ -454,10 +454,11 @@ def auto_tune_strategies(
     max_combos: int = 60,
     min_trades: int = 15,
     progress_cb: Callable[[int, int], None] | None = None,
-) -> tuple[dict[str, dict[str, Any]], dict[str, dict]]:
+) -> tuple[dict[str, dict[str, Any]], dict[str, dict], list[dict[str, Any]]]:
     """
     Parallel randomized grid search across parameter ranges for each strategy
-    independently. Returns (best_params_by_strategy, best_opt_metrics_by_strategy).
+    independently. Returns:
+      (best_params_by_strategy, best_opt_metrics_by_strategy, tune_history)
     """
     first_sid = next(iter(strategies.keys()))
     combos = _sample_auto_tune_combos(
@@ -467,6 +468,7 @@ def auto_tune_strategies(
         (sid, type(strat), base_params_by_strategy.get(sid, strat.get_default_params()))
         for sid, strat in strategies.items()
     ]
+    strat_meta = {sid: strat.to_metadata() for sid, strat in strategies.items()}
 
     tasks = [
         (combo, raw_charts, strat_specs, bt_cfg, DEFAULT_RR_GRID, min_trades)
@@ -480,36 +482,57 @@ def auto_tune_strategies(
         sid: dict(combos[0]) for sid in strategies
     }
     best_metrics: dict[str, dict] = {}
+    tune_history: list[dict[str, Any]] = []
+
+    def _record_result(combo_idx: int, combo: dict[str, Any], res_by_sid: dict[str, dict]) -> None:
+        for sid, m in res_by_sid.items():
+            sc = (m["net_r_total"], m["expectancy_r"], m["win_rate_pct"])
+            if sid not in best_metrics or sc > best_score[sid]:
+                best_score[sid] = sc
+                best_params[sid] = dict(combo)
+                best_metrics[sid] = m
+            meta = strat_meta[sid]
+            tune_history.append(
+                {
+                    "combination_id": combo_idx,
+                    "strategy_id": sid,
+                    "strategy_name": meta["name"],
+                    "strategy_color": meta["color"],
+                    "main_wick_mult": combo["main_wick_mult"],
+                    "opp_wick_max": combo["opp_wick_max"],
+                    "slope_bars": combo["slope_bars"],
+                    "max_trigger_wait_bars": combo["max_trigger_wait_bars"],
+                    "optimal_rr": m["rr_target"],
+                    "trades_count": m["total_trades"],
+                    "win_rate_pct": m["win_rate_pct"],
+                    "avg_max_rr": m["avg_max_rr"],
+                    "net_profit_r": m["net_r_total"],
+                    "expectancy_r": m["expectancy_r"],
+                }
+            )
 
     cpu_n = os.cpu_count() or 1
     workers = min(cpu_n, len(tasks))
 
     if len(tasks) == 1:
-        results_iter = [_auto_tune_combo_worker(tasks[0])]
-        for idx, (combo, res_by_sid) in enumerate(results_iter, start=1):
-            for sid, m in res_by_sid.items():
-                sc = (m["net_r_total"], m["expectancy_r"], m["win_rate_pct"])
-                if sid not in best_metrics or sc > best_score[sid]:
-                    best_score[sid] = sc
-                    best_params[sid] = dict(combo)
-                    best_metrics[sid] = m
-            if progress_cb:
-                progress_cb(idx, len(tasks))
+        combo, res_by_sid = _auto_tune_combo_worker(tasks[0])
+        _record_result(1, combo, res_by_sid)
+        if progress_cb:
+            progress_cb(1, 1)
     else:
         with ProcessPoolExecutor(max_workers=workers) as executor:
             for idx, (combo, res_by_sid) in enumerate(
                 executor.map(_auto_tune_combo_worker, tasks), start=1
             ):
-                for sid, m in res_by_sid.items():
-                    sc = (m["net_r_total"], m["expectancy_r"], m["win_rate_pct"])
-                    if sid not in best_metrics or sc > best_score[sid]:
-                        best_score[sid] = sc
-                        best_params[sid] = dict(combo)
-                        best_metrics[sid] = m
+                _record_result(idx, combo, res_by_sid)
                 if progress_cb:
                     progress_cb(idx, len(tasks))
 
-    # Merge best combo into each strategy's full default params
+    tune_history.sort(
+        key=lambda r: (r["net_profit_r"], r["expectancy_r"], r["win_rate_pct"]),
+        reverse=True,
+    )
+
     full_best_params: dict[str, dict[str, Any]] = {}
     for sid, strat in strategies.items():
         base = dict(base_params_by_strategy.get(sid, strat.get_default_params()))
@@ -518,7 +541,7 @@ def auto_tune_strategies(
                 base[k] = v
         full_best_params[sid] = base
 
-    return full_best_params, best_metrics
+    return full_best_params, best_metrics, tune_history
 
 
 def build_strategy_leaderboard(

@@ -16,6 +16,7 @@ const TRANSLATIONS = {
     paramOppWick: "opp_wick_max",
     paramSlopeBars: "slope_bars",
     paramMaxWait: "max_trigger_wait_bars",
+    autoTuneActiveTitle: "Auto-Tune Grid Active",
     paramFee: "Taker Fee (%)",
     paramMlThresh: "ML Threshold (0.50–0.80)",
     paramMlModel: "ML Model",
@@ -27,24 +28,23 @@ const TRANSLATIONS = {
     exportCsv: "Export CSV",
     downloadCsv: "Download CSV",
     loadingTitle: "Executing Quant Pipeline...",
-    loadingSub: "Fetching/caching OHLCV candles, computing MFE (max_rr), sweeping R:R (1.0–10.0), and training Walk-Forward ML.",
     heroKicker: "PINE SCRIPT V6 • PENDING-TRIGGER ENGINE • WALK-FORWARD ML",
     heroTitle: "Ready to Research",
     heroDesc: "Select your strategies, assets, timeframes, and lookback window in the terminal sidebar, or launch the default benchmark immediately.",
-    cardGreenTitle: "LONG GREEN",
+    cardGreenTitle: "Green Box Long",
     cardGreenDesc: "Bullish hammer candle with lower wick ≥ 2× body, SMA7 inside lower wick & rising slope.",
-    cardYellowLongTitle: "LONG YELLOW",
+    cardYellowLongTitle: "Yellow Box Long",
     cardYellowLongDesc: "Bearish candle meeting full long wick & SMA7 support criteria — tracked separately.",
-    cardRedShortTitle: "SHORT RED",
+    cardRedShortTitle: "Red Box Short",
     cardRedShortDesc: "Bearish shooting star with upper wick ≥ 2× body, SMA7 inside upper wick & falling slope.",
-    cardYellowShortTitle: "SHORT YELLOW",
+    cardYellowShortTitle: "Yellow Box Short",
     cardYellowShortDesc: "Bullish candle meeting full short upper-wick & SMA7 resistance criteria.",
     quickRunBtn: "Quick Run Default (BTC/ETH/SOL • 1h/4h)",
-    tabLeaderboard: "Strategy Leaderboard & Matrix",
-    tabMfe: "Max R:R & Expectancy Curves",
-    tabHeatmap: "Strategy × Coin × TF Matrix",
-    tabMl: "ML Insights & Feature Importance",
-    tabTrades: "Trade Log Explorer",
+    tabOverview: "Overview & Matrix",
+    tabAutoTune: "Auto-Tune Lab",
+    tabMfe: "R:R & MFE Curves",
+    tabMl: "ML Insights",
+    tabTrades: "Trade Log",
     gmTitle: "Granular Matrix (Strategy × Coin × TF)",
     gmSortBy: "Sort By:",
     sortNetProfit: "Net Profit (R)",
@@ -59,19 +59,21 @@ const TRANSLATIONS = {
     minTrades20: "Min Trades: ≥ 20",
     gmProfitableOnly: "Profitable Only (Net > 0)",
     exportMatrixCsv: "Export Matrix CSV",
+    optAllStrategies: "All Strategies",
     optAllSymbols: "All Coins",
     optAllTfs: "All TFs",
-    thTradesFill: "Trades (Fill %)",
-    thMaxDDR: "Max DD (R)",
-    leaderboardTitle: "Global Strategy Leaderboard (Ranked by Net Profit R & Expectancy)",
-    leaderboardSub: "Independent Bankrolls • Optimal R:R (1.0–10.0)",
-    mlTitleDefault: "Walk-Forward ML Comparison",
-    mlSub: "TimeSeriesSplit with Exit-Time Purging",
-    searchPlaceholder: "Search symbol or TF...",
-    optAllStrategies: "All Strategies",
     optAllOutcomes: "All Outcomes",
     optWin: "WIN",
     optLoss: "LOSS",
+    leaderboardTitle: "Global Strategy Leaderboard",
+    mlTitleDefault: "Walk-Forward ML Comparison",
+    searchPlaceholder: "Search symbol or TF...",
+    thSearchPlaceholder: "Filter by wick / wait / ID...",
+    autoTuneEmptyMsg: "Enable \"Advanced Parameter Auto-Tune\" in the sidebar and run a backtest to populate the Auto-Tune Lab.",
+    autoTuneBestTitle: "Best Discovered Parameters per Strategy",
+    tuneHistoryTitle: "What Was Tested — Complete Parameter Combinations Log",
+    applyToManual: "Apply to Manual Inputs",
+    appliedParamsMsg: "Applied winning strategy parameters to sidebar manual inputs!",
     thRank: "Rank",
     thStrategy: "Strategy",
     thSetups: "Setups",
@@ -86,7 +88,9 @@ const TRANSLATIONS = {
     thPF: "Profit Factor",
     thNetR: "Net R",
     thTrades: "Trades",
+    thTradesFill: "Trades (Fill %)",
     thMaxDD: "Max DD %",
+    thMaxDDR: "Max DD (R)",
     thReturnPct: "Return %",
     thEntryTime: "Entry Time",
     thSymbol: "Symbol",
@@ -96,24 +100,11 @@ const TRANSLATIONS = {
     thMaxRR: "Max R:R",
     thMlProb: "ML Prob",
     thPredMaxRR: "Pred Max R:R",
-    verdictKicker: "POST-BACKTEST OPTIMIZATION SUMMARY",
-    verdictTitle: "Final Optimization Verdict — Optimal R:R for Maximum Profit",
-    verdictWinner: "#1 Winning Strategy",
-    verdictAvgRR: "Recommended Avg R:R",
-    verdictNetProfit: "Combined Max Net Profit",
-    verdictWeightedSimple: "Weighted • Simple Mean",
-    verdictProfitable: "Profitable",
-    verdictWR: "Win Rate",
-    activeView: "Active View:",
-    allStrategiesPill: "All Strategies",
-    lblTriggeredTrades: "Triggered Trades",
+    lblTrades: "Trades",
+    lblOptRR: "Optimal R:R",
     lblWinRate: "Win Rate",
-    lblAvgMaxRR: "Avg Max R:R (MFE)",
+    lblAvgMaxRR: "Avg Max R:R",
     lblNetProfit: "Net Profit (R)",
-    lblExpectancy: "Expectancy",
-    lblMlBoost: "ML Win Boost",
-    applyBestParams: "Apply Best Params",
-    appliedParamsMsg: "Applied winning strategy parameters to sidebar!",
     chartAvgVsOpt: "Avg Max R:R (MFE) vs. Optimal Target R:R",
     chartExpPerStrat: "Mathematical Expectancy (R) per Strategy",
     chartMfeDist: "Max R:R (MFE) Distribution Before SL",
@@ -122,9 +113,7 @@ const TRANSLATIONS = {
     chartWinVsRR: "Win Rate (%) vs. Target R:R (1.0 – 10.0)",
     chartExpVsRR: "Expectancy (R) vs. Target R:R",
     chartHeatmapAll: "Net R Heatmap Across Selected Strategies",
-    chartHeatmapSingle: "Net R Heatmap",
     chartEquityAll: "Independent Strategy Cumulative R Equity Curves",
-    chartEquitySingle: "Raw vs. ML-Filtered OOS Equity",
     chartFeatImp: "Top ML Feature Importances",
     summaryFmt: (s, c, t, d) => `${s} Strategies • ${c} Assets • ${t} Timeframes • ${d} Days`,
     execFmt: (e) => `${e.elapsed_seconds}s • ${e.charts_count} Charts • ${e.strategies_count} Strategies • ${e.cpu_cores} Cores`,
@@ -142,10 +131,11 @@ const TRANSLATIONS = {
     durationLabel: "بازه زمانی بکتست",
     daysUnit: "روز",
     tuningSummary: "تنظیمات استراتژی و اجرا",
-    paramMainWick: "ضریب شدوی اصلی (main_wick_mult)",
-    paramOppWick: "حداکثر شدوی مخالف (opp_wick_max)",
-    paramSlopeBars: "تعداد کندل شیب (slope_bars)",
-    paramMaxWait: "حداکثر انتظار تریگر (بار)",
+    paramMainWick: "main_wick_mult",
+    paramOppWick: "opp_wick_max",
+    paramSlopeBars: "slope_bars",
+    paramMaxWait: "max_trigger_wait_bars",
+    autoTuneActiveTitle: "جستجوی خودکار پارامترها فعال است",
     paramFee: "کارمزد تیکر (%)",
     paramMlThresh: "آستانه اطمینان ML",
     paramMlModel: "مدل یادگیری ماشین",
@@ -157,7 +147,6 @@ const TRANSLATIONS = {
     exportCsv: "خروجی CSV",
     downloadCsv: "دانلود CSV",
     loadingTitle: "در حال اجرای پایپ‌لاین کوانت...",
-    loadingSub: "دریافت کندل‌ها، محاسبه MFE (max_rr)، بهینه‌سازی R:R و آموزش مدل Walk-Forward ML.",
     heroKicker: "پاین اسکریپت ۶ • موتور سفارش شرطی • یادگیری ماشین سری زمانی",
     heroTitle: "آماده برای تحلیل و تحقیق",
     heroDesc: "استراتژی‌ها، رمزارزها، تایم‌فریم‌ها و بازه زمانی را از منوی کناری انتخاب کنید یا تست پیش‌فرض را فوراً اجرا نمایید.",
@@ -170,11 +159,11 @@ const TRANSLATIONS = {
     cardYellowShortTitle: "شرت باکس زرد",
     cardYellowShortDesc: "کندل صعودی با همان شروط شدوی بالایی و مقاومت SMA7.",
     quickRunBtn: "اجرای سریع پیش‌فرض (BTC/ETH/SOL • 1h/4h)",
-    tabLeaderboard: "جدول رتبه‌بندی و ماتریس استراتژی‌ها",
-    tabMfe: "توزیع Max R:R و منحنی امید ریاضی",
-    tabHeatmap: "ماتریس استراتژی × ارز × تایم‌فریم",
-    tabMl: "تحلیل ML و اهمیت ویژگی‌ها",
-    tabTrades: "کاوشگر معاملات و خروجی",
+    tabOverview: "نمای کلی و ماتریس",
+    tabAutoTune: "آزمایشگاه بهینه‌سازی",
+    tabMfe: "منحنی‌های R:R و MFE",
+    tabMl: "تحلیل هوش مصنوعی",
+    tabTrades: "تاریخچه معاملات",
     gmTitle: "ماتریس جامع (استراتژی × ارز × تایم‌فریم)",
     gmSortBy: "مرتب‌سازی:",
     sortNetProfit: "سود خالص (R)",
@@ -189,19 +178,21 @@ const TRANSLATIONS = {
     minTrades20: "حداقل معامله: ≥ ۲۰",
     gmProfitableOnly: "فقط سودده‌ها (Net > 0)",
     exportMatrixCsv: "خروجی CSV ماتریس",
+    optAllStrategies: "همه استراتژی‌ها",
     optAllSymbols: "همه ارزها",
     optAllTfs: "همه تایم‌فریم‌ها",
-    thTradesFill: "معاملات (نرخ پر شدن)",
-    thMaxDDR: "حداکثر افت (R)",
-    leaderboardTitle: "رتبه‌بندی جامع استراتژی‌ها (بر اساس سود خالص R و امید ریاضی)",
-    leaderboardSub: "سرمایه مستقل برای هر استراتژی • R:R بهینه (۱.۰ تا ۱۰.۰)",
-    mlTitleDefault: "مقایسه یادگیری ماشین Walk-Forward",
-    mlSub: "اعتبارسنجی TimeSeriesSplit با حذف نشت آینده",
-    searchPlaceholder: "جستجوی نماد یا تایم‌فریم...",
-    optAllStrategies: "همه استراتژی‌ها",
     optAllOutcomes: "همه نتایج",
     optWin: "سود (WIN)",
     optLoss: "ضرر (LOSS)",
+    leaderboardTitle: "رتبه‌بندی جامع استراتژی‌ها",
+    mlTitleDefault: "مقایسه یادگیری ماشین Walk-Forward",
+    searchPlaceholder: "جستجوی نماد یا تایم‌فریم...",
+    thSearchPlaceholder: "جستجو بر اساس شدو / انتظار / شناسه...",
+    autoTuneEmptyMsg: "برای مشاهده آزمایشگاه بهینه‌سازی، گزینه «تست پیشرفته و بهینه‌سازی خودکار پارامترها» را در منوی کناری فعال کرده و اجرا کنید.",
+    autoTuneBestTitle: "بهترین پارامترهای کشف‌شده برای هر استراتژی",
+    tuneHistoryTitle: "لاگ کامل تمام ترکیب‌های تست‌شده",
+    applyToManual: "اعمال در ورودی‌های دستی",
+    appliedParamsMsg: "بهترین پارامترهای انتخاب‌شده در ورودی‌های دستی اعمال شد!",
     thRank: "رتبه",
     thStrategy: "استراتژی",
     thSetups: "کل ستاپ‌ها",
@@ -216,7 +207,9 @@ const TRANSLATIONS = {
     thPF: "ضریب سود",
     thNetR: "سود خالص (R)",
     thTrades: "تعداد",
+    thTradesFill: "معاملات (نرخ پر شدن)",
     thMaxDD: "حداکثر افت %",
+    thMaxDDR: "حداکثر افت (R)",
     thReturnPct: "بازدهی %",
     thEntryTime: "زمان ورود",
     thSymbol: "نماد",
@@ -226,24 +219,11 @@ const TRANSLATIONS = {
     thMaxRR: "Max R:R",
     thMlProb: "احتمال ML",
     thPredMaxRR: "پیش‌بینی Max R:R",
-    verdictKicker: "خلاصه نهایی بهینه‌سازی پس از بکتست",
-    verdictTitle: "نتیجه نهایی بهینه‌سازی — میانگین R:R بهینه برای حداکثر سود",
-    verdictWinner: "استراتژی برتر (#۱)",
-    verdictAvgRR: "میانگین R:R بهینه پیشنهادی",
-    verdictNetProfit: "سود خالص تجمیعی",
-    verdictWeightedSimple: "وزنی • میانگین ساده",
-    verdictProfitable: "سودده",
-    verdictWR: "وین‌ریت کل",
-    activeView: "نمای فعال:",
-    allStrategiesPill: "همه استراتژی‌ها",
-    lblTriggeredTrades: "معاملات فعال‌شده",
+    lblTrades: "معاملات",
+    lblOptRR: "R:R بهینه",
     lblWinRate: "وین‌ریت",
-    lblAvgMaxRR: "میانگین حداکثر R:R",
+    lblAvgMaxRR: "میانگین Max R:R",
     lblNetProfit: "سود خالص (R)",
-    lblExpectancy: "امید ریاضی",
-    lblMlBoost: "بهبود وین‌ریت با ML",
-    applyBestParams: "اعمال بهترین پارامترها",
-    appliedParamsMsg: "بهترین پارامترهای استراتژی برتر در پنل اعمال شد!",
     chartAvgVsOpt: "میانگین Max R:R (MFE) در برابر R:R بهینه",
     chartExpPerStrat: "امید ریاضی هر معامله (R) به تفکیک استراتژی",
     chartMfeDist: "توزیع Max R:R (MFE) پیش از حد ضرر",
@@ -251,10 +231,8 @@ const TRANSLATIONS = {
     chartTrades: "تعداد معاملات",
     chartWinVsRR: "وین‌ریت (%) در برابر R:R هدف (۱.۰ – ۱۰.۰)",
     chartExpVsRR: "امید ریاضی (R) در برابر R:R هدف",
-    chartHeatmapAll: "نقشه حرارتی سود خالص (R) در همه استراتژی‌ها",
-    chartHeatmapSingle: "نقشه حرارتی سود خالص (R)",
+    chartHeatmapAll: "نقشه حرارتی سود خالص (R)",
     chartEquityAll: "منحنی رشد سرمایه مستقل هر استراتژی (R)",
-    chartEquitySingle: "منحنی سرمایه خام در برابر فیلتر ML",
     chartFeatImp: "مهم‌ترین ویژگی‌های مدل یادگیری ماشین",
     summaryFmt: (s, c, t, d) => `${s} استراتژی • ${c} دارایی • ${t} تایم‌فریم • ${d} روز`,
     execFmt: (e) => `${e.elapsed_seconds} ثانیه • ${e.charts_count} چارت • ${e.strategies_count} استراتژی • ${e.cpu_cores} هسته`,
@@ -290,10 +268,11 @@ let currentLang = localStorage.getItem("candle_lang") === "fa" ? "fa" : "en";
 let discoveredStrategies = [];
 let lastPayload = null;
 let lastTradeLog = [];
-let activeStrategyFilter = "all";
 let gmSortCol = "net_profit_r";
 let gmSortDir = "desc";
 let lastFilteredMatrix = [];
+let thSortCol = "net_profit_r";
+let thSortDir = "desc";
 
 function t(key) {
   return (TRANSLATIONS[currentLang] && TRANSLATIONS[currentLang][key]) || TRANSLATIONS.en[key] || key;
@@ -304,6 +283,43 @@ function stratDisplayName(sid, fallbackName) {
     return STRATEGY_NAME_FA[sid];
   }
   return fallbackName || sid;
+}
+
+function strategyBadgeHtml(name, color) {
+  return `<span class="strat-inline"><span class="strat-color-dot" style="background:${color};"></span><span>${name}</span></span>`;
+}
+
+function switchTab(tabId) {
+  document.querySelectorAll(".tab-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === tabId);
+  });
+  document.querySelectorAll(".tab-panel").forEach((p) => {
+    p.classList.toggle("active", p.id === tabId);
+  });
+  window.dispatchEvent(new Event("resize"));
+}
+
+function syncAutoTuneInputs() {
+  const isOn = document.getElementById("autoTuneToggle").checked;
+  document.querySelectorAll(".manual-input-wrap").forEach((el) => {
+    el.classList.toggle("dimmed", isOn);
+    const inp = el.querySelector("input");
+    if (inp) inp.disabled = isOn;
+  });
+  document.getElementById("autoTuneRangesBox").classList.toggle("hidden", !isOn);
+}
+
+function applyManualParams(params) {
+  if (!params) return;
+  if (params.main_wick_mult !== undefined) document.getElementById("mainWickMult").value = params.main_wick_mult;
+  if (params.opp_wick_max !== undefined) document.getElementById("oppWickMax").value = params.opp_wick_max;
+  if (params.slope_bars !== undefined) document.getElementById("slopeBars").value = params.slope_bars;
+  if (params.max_trigger_wait_bars !== undefined) document.getElementById("maxWaitBars").value = params.max_trigger_wait_bars;
+  document.getElementById("autoTuneToggle").checked = false;
+  syncAutoTuneInputs();
+  const warnBanner = document.getElementById("warningBanner");
+  warnBanner.textContent = t("appliedParamsMsg");
+  warnBanner.classList.remove("hidden");
 }
 
 function applyLanguage(lang) {
@@ -330,7 +346,6 @@ function applyLanguage(lang) {
     }
   });
 
-  // Update dynamic strategy names in sidebar
   document.querySelectorAll(".strat-name-span").forEach((el) => {
     el.textContent = stratDisplayName(el.dataset.sid, el.dataset.orig);
   });
@@ -342,25 +357,13 @@ function applyLanguage(lang) {
     if (lastPayload.execution_stats) {
       document.getElementById("execTimeBadge").textContent = t("execFmt")(lastPayload.execution_stats);
     }
-    renderVerdictBanner(lastPayload);
     renderScorecardGrid(lastPayload);
-    renderFilterPillBar(lastPayload);
     populateTradeSetupFilter(lastPayload);
     populateGranularFilters(lastPayload);
-    renderFilteredViews(lastPayload);
+    populateTuneHistoryFilters(lastPayload);
+    renderAutoTuneLab(lastPayload);
+    renderOverviewAndCharts(lastPayload);
   }
-}
-
-function hexToRgba(hex, alpha) {
-  const clean = (hex || "#3b82f6").replace("#", "");
-  const r = parseInt(clean.substring(0, 2), 16) || 59;
-  const g = parseInt(clean.substring(2, 4), 16) || 130;
-  const b = parseInt(clean.substring(4, 6), 16) || 246;
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
-function strategyBadgeHtml(name, color) {
-  return `<span class="strat-inline"><span class="strat-color-dot" style="background:${color};"></span><span>${name}</span></span>`;
 }
 
 async function initConfig() {
@@ -390,7 +393,7 @@ async function initConfig() {
               (s) => `
             <label class="strat-check active" title="${s.description}">
               <input type="checkbox" name="strategy" value="${s.strategy_id}" checked />
-              <span class="strat-color-dot" style="background:${s.color};box-shadow:0 0 8px ${s.color};"></span>
+              <span class="strat-color-dot" style="background:${s.color};"></span>
               <span class="strat-name-span" data-sid="${s.strategy_id}" data-orig="${s.name}">${stratDisplayName(s.strategy_id, s.name)}</span>
             </label>`
             )
@@ -443,6 +446,7 @@ async function initConfig() {
   });
 
   applyLanguage(currentLang);
+  syncAutoTuneInputs();
 }
 
 function updateSliderFill() {
@@ -465,6 +469,8 @@ function setupControls() {
   document.querySelectorAll(".lang-btn").forEach((btn) => {
     btn.addEventListener("click", () => applyLanguage(btn.dataset.lang));
   });
+
+  document.getElementById("autoTuneToggle").addEventListener("change", syncAutoTuneInputs);
 
   const selectAllStratBtn = document.getElementById("selectAllStrategiesBtn");
   selectAllStratBtn.addEventListener("click", () => {
@@ -546,13 +552,7 @@ function setupControls() {
   });
 
   document.querySelectorAll(".tab-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
-      document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
-      btn.classList.add("active");
-      document.getElementById(btn.dataset.tab).classList.add("active");
-      window.dispatchEvent(new Event("resize"));
-    });
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
 
   ["filterSearch", "filterSetup", "filterOutcome"].forEach((id) => {
@@ -589,6 +589,22 @@ function setupControls() {
     document.getElementById(id).addEventListener("change", renderGranularMatrix);
   });
 
+  document.querySelectorAll("#tuneHistoryTable th.sortable").forEach((th) => {
+    th.addEventListener("click", () => {
+      const col = th.dataset.sort;
+      if (thSortCol === col) {
+        thSortDir = thSortDir === "desc" ? "asc" : "desc";
+      } else {
+        thSortCol = col;
+        thSortDir = "desc";
+      }
+      renderTuneHistoryTable();
+    });
+  });
+
+  document.getElementById("thFilterStrategy").addEventListener("change", renderTuneHistoryTable);
+  document.getElementById("thFilterSearch").addEventListener("input", renderTuneHistoryTable);
+
   document.getElementById("exportMatrixCsvBtn").addEventListener("click", downloadMatrixCSV);
   document.getElementById("downloadCsvBtn").addEventListener("click", downloadCSV);
   document.getElementById("topExportBtn").addEventListener("click", downloadCSV);
@@ -605,17 +621,6 @@ function updateProgressUI(pct, message) {
   }
 }
 
-function applyBestParamsToSidebar(params) {
-  if (!params) return;
-  if (params.main_wick_mult !== undefined) document.getElementById("mainWickMult").value = params.main_wick_mult;
-  if (params.opp_wick_max !== undefined) document.getElementById("oppWickMax").value = params.opp_wick_max;
-  if (params.slope_bars !== undefined) document.getElementById("slopeBars").value = params.slope_bars;
-  if (params.max_trigger_wait_bars !== undefined) document.getElementById("maxWaitBars").value = params.max_trigger_wait_bars;
-  const warnBanner = document.getElementById("warningBanner");
-  warnBanner.textContent = t("appliedParamsMsg");
-  warnBanner.classList.remove("hidden");
-}
-
 document.getElementById("backtestForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const runBtn = document.getElementById("runBtn");
@@ -625,6 +630,8 @@ document.getElementById("backtestForm").addEventListener("submit", async (e) => 
   const errBanner = document.getElementById("errorBanner");
   const warnBanner = document.getElementById("warningBanner");
 
+  // Hide empty state immediately when execution starts
+  document.getElementById("emptyState").classList.add("hidden");
   errBanner.classList.add("hidden");
   warnBanner.classList.add("hidden");
   updateProgressUI(2, t("loadingTitle"));
@@ -707,7 +714,6 @@ document.getElementById("backtestForm").addEventListener("submit", async (e) => 
 
     lastPayload = data;
     lastTradeLog = data.trade_log || [];
-    activeStrategyFilter = "all";
 
     if (data.execution_stats) {
       const badge = document.getElementById("execTimeBadge");
@@ -715,16 +721,22 @@ document.getElementById("backtestForm").addEventListener("submit", async (e) => 
       badge.classList.remove("hidden");
     }
 
-    document.getElementById("emptyState").classList.add("hidden");
     document.getElementById("resultsContainer").classList.remove("hidden");
     document.getElementById("topExportBtn").disabled = false;
 
-    renderVerdictBanner(data);
     renderScorecardGrid(data);
-    renderFilterPillBar(data);
     populateTradeSetupFilter(data);
     populateGranularFilters(data);
-    renderFilteredViews(data);
+    populateTuneHistoryFilters(data);
+    renderAutoTuneLab(data);
+    renderOverviewAndCharts(data);
+
+    // Auto-switch to Auto-Tune Lab when Auto-Tune was run
+    if (data.auto_tuned) {
+      switchTab("tabAutoTune");
+    } else {
+      switchTab("tabOverview");
+    }
   } catch (err) {
     errBanner.textContent = `Error: ${err.message}`;
     errBanner.classList.remove("hidden");
@@ -736,56 +748,6 @@ document.getElementById("backtestForm").addEventListener("submit", async (e) => 
   }
 });
 
-function renderVerdictBanner(data) {
-  const s = data.optimization_summary;
-  if (!s) return;
-  const el = document.getElementById("verdictBanner");
-  const netColor = s.combined_net_r >= 0 ? "#10b981" : "#ef4444";
-  const winner = s.winner;
-
-  const pillsHtml = Object.entries(s.per_strategy_best_rr)
-    .map(([sid, item]) => {
-      const dName = stratDisplayName(sid, item.label);
-      return `<span class="verdict-pill"><span class="strat-color-dot" style="background:${item.color};"></span><span>${dName}:</span><b class="ltr-num">${item.best_rr}R</b></span>`;
-    })
-    .join("");
-
-  const winnerHtml = winner
-    ? `<div class="verdict-stat">
-        <span class="verdict-stat-label">${t("verdictWinner")}</span>
-        <span class="verdict-stat-val" style="font-size:16px;"><span class="strat-inline"><span class="strat-color-dot" style="background:${winner.color};"></span><span>${stratDisplayName(winner.strategy_id, winner.name)}</span></span></span>
-        <span class="verdict-stat-sub ltr-num">Opt ${winner.rr_target}R • ${winner.net_r_total >= 0 ? "+" : ""}${winner.net_r_total}R (${winner.expectancy_r >= 0 ? "+" : ""}${winner.expectancy_r}R/trade)</span>
-        ${winner.best_params ? `<button type="button" id="applyBestParamsBtn" class="btn-apply-params">${t("applyBestParams")}</button>` : ""}
-      </div>`
-    : "";
-
-  el.innerHTML = `
-    <div class="verdict-left">
-      <span class="verdict-kicker">${t("verdictKicker")}</span>
-      <h3 class="verdict-title">${t("verdictTitle")}</h3>
-      <div class="verdict-pills">${pillsHtml}</div>
-    </div>
-    <div class="verdict-right">
-      ${winnerHtml}
-      <div class="verdict-stat">
-        <span class="verdict-stat-label">${t("verdictAvgRR")}</span>
-        <span class="verdict-stat-val ltr-num" style="color:#60a5fa;">${s.weighted_avg_rr}R</span>
-        <span class="verdict-stat-sub ltr-num">${t("verdictWeightedSimple")}: ${s.simple_mean_rr}R</span>
-      </div>
-      <div class="verdict-stat">
-        <span class="verdict-stat-label">${t("verdictNetProfit")}</span>
-        <span class="verdict-stat-val ltr-num" style="color:${netColor};">${s.combined_net_r >= 0 ? "+" : ""}${s.combined_net_r}R</span>
-        <span class="verdict-stat-sub">${s.profitable_strategies_count}/${s.total_strategies_count} ${t("verdictProfitable")} • ${t("verdictWR")} ${s.combined_win_rate_pct}%</span>
-      </div>
-    </div>
-  `;
-
-  const applyBtn = document.getElementById("applyBestParamsBtn");
-  if (applyBtn && winner && winner.best_params) {
-    applyBtn.addEventListener("click", () => applyBestParamsToSidebar(winner.best_params));
-  }
-}
-
 function renderScorecardGrid(data) {
   const leaderboard = data.optimization_summary?.leaderboard || [];
   const grid = document.getElementById("scorecardGrid");
@@ -795,12 +757,7 @@ function renderScorecardGrid(data) {
       const s = data.strategies[sid];
       const m = s.metrics;
       const dName = stratDisplayName(sid, s.name);
-      const mlBoost =
-        m.ml_boost_pct !== null && m.ml_boost_pct !== undefined
-          ? `${m.ml_boost_pct >= 0 ? "+" : ""}${m.ml_boost_pct}%`
-          : "N/A";
       const netColor = m.net_r_total >= 0 ? "var(--pos)" : "var(--neg)";
-      const expColor = m.expectancy_r >= 0 ? "var(--pos)" : "var(--neg)";
       const rankTag = `<span class="rank-tag ${entry.rank === 1 ? "top" : ""}">#${entry.rank}</span>`;
 
       return `
@@ -811,8 +768,12 @@ function renderScorecardGrid(data) {
         </div>
         <div class="strat-metrics">
           <div class="sm-item">
-            <span class="sm-label">${t("lblTriggeredTrades")}</span>
-            <span class="sm-val">${m.total_trades} <small style="color:#8b949e;font-weight:400;">(${m.trigger_fill_rate_pct}%)</small></span>
+            <span class="sm-label">${t("lblTrades")}</span>
+            <span class="sm-val">${m.total_trades}</span>
+          </div>
+          <div class="sm-item">
+            <span class="sm-label">${t("lblOptRR")}</span>
+            <span class="sm-val">${m.rr_target}R</span>
           </div>
           <div class="sm-item">
             <span class="sm-label">${t("lblWinRate")}</span>
@@ -822,45 +783,123 @@ function renderScorecardGrid(data) {
             <span class="sm-label">${t("lblAvgMaxRR")}</span>
             <span class="sm-val">${m.avg_max_rr}R</span>
           </div>
-          <div class="sm-item">
+          <div class="sm-item" style="grid-column: span 2;">
             <span class="sm-label">${t("lblNetProfit")}</span>
             <span class="sm-val" style="color:${netColor}">${m.net_r_total >= 0 ? "+" : ""}${m.net_r_total}R</span>
           </div>
-          <div class="sm-item">
-            <span class="sm-label">${t("lblExpectancy")}</span>
-            <span class="sm-val" style="color:${expColor}">${m.expectancy_r >= 0 ? "+" : ""}${m.expectancy_r}R</span>
-          </div>
-          <div class="sm-item">
-            <span class="sm-label">${t("lblMlBoost")}</span>
-            <span class="sm-val" style="color:#60a5fa">${mlBoost}</span>
-          </div>
         </div>
-        ${s.best_params ? `<div class="best-params-row">wick:${s.best_params.main_wick_mult} • opp:${s.best_params.opp_wick_max} • slope:${s.best_params.slope_bars} • wait:${s.best_params.max_trigger_wait_bars} • Opt:${m.rr_target}R</div>` : ""}
       </div>`;
     })
     .join("");
 }
 
-function renderFilterPillBar(data) {
-  const bar = document.getElementById("strategyFilterBar");
-  const leaderboard = data.optimization_summary?.leaderboard || [];
-  const pills = [
-    `<button type="button" class="strat-pill ${activeStrategyFilter === "all" ? "active" : ""}" data-strategy="all">${t("allStrategiesPill")} (${leaderboard.length})</button>`,
-    ...leaderboard.map(
-      (entry) =>
-        `<button type="button" class="strat-pill ${activeStrategyFilter === entry.strategy_id ? "active" : ""}" data-strategy="${entry.strategy_id}"><span class="strat-color-dot" style="background:${entry.color};"></span><span>${stratDisplayName(entry.strategy_id, entry.name)}</span></button>`
-    ),
-  ];
-  bar.innerHTML = `<span class="filter-label">${t("activeView")}</span>${pills.join("")}`;
+function renderAutoTuneLab(data) {
+  const emptyEl = document.getElementById("autoTuneEmpty");
+  const contentEl = document.getElementById("autoTuneContent");
+  const history = data.tune_history || [];
 
-  bar.querySelectorAll(".strat-pill").forEach((pill) => {
-    pill.addEventListener("click", () => {
-      bar.querySelectorAll(".strat-pill").forEach((p) => p.classList.remove("active"));
-      pill.classList.add("active");
-      activeStrategyFilter = pill.dataset.strategy;
-      if (lastPayload) renderFilteredViews(lastPayload);
+  if (!data.auto_tuned || history.length === 0) {
+    emptyEl.classList.remove("hidden");
+    contentEl.classList.add("hidden");
+    return;
+  }
+
+  emptyEl.classList.add("hidden");
+  contentEl.classList.remove("hidden");
+
+  const leaderboard = data.optimization_summary?.leaderboard || [];
+  document.getElementById("autoTuneBestGrid").innerHTML = leaderboard
+    .map((entry) => {
+      const sid = entry.strategy_id;
+      const s = data.strategies[sid];
+      const bp = s.best_params || {};
+      const m = s.metrics;
+      const dName = stratDisplayName(sid, s.name);
+      const netColor = m.net_r_total >= 0 ? "var(--pos)" : "var(--neg)";
+
+      return `
+      <div class="strat-card">
+        <div class="strat-card-head">
+          <span class="strat-name-wrap"><span class="strat-color-dot" style="background:${s.color};"></span><span>${dName}</span></span>
+          <span class="strat-opt-rr" style="color:${netColor};">${m.net_r_total >= 0 ? "+" : ""}${m.net_r_total}R</span>
+        </div>
+        <div class="autotune-param-grid">
+          <div class="sm-item"><span class="sm-label">wick_mult</span><span class="sm-val">${bp.main_wick_mult ?? "—"}</span></div>
+          <div class="sm-item"><span class="sm-label">opp_max</span><span class="sm-val">${bp.opp_wick_max ?? "—"}</span></div>
+          <div class="sm-item"><span class="sm-label">slope</span><span class="sm-val">${bp.slope_bars ?? "—"}</span></div>
+          <div class="sm-item"><span class="sm-label">wait_bars</span><span class="sm-val">${bp.max_trigger_wait_bars ?? "—"}</span></div>
+          <div class="sm-item"><span class="sm-label">${t("lblOptRR")}</span><span class="sm-val">${m.rr_target}R</span></div>
+          <div class="sm-item"><span class="sm-label">${t("lblWinRate")}</span><span class="sm-val">${m.win_rate_pct}%</span></div>
+        </div>
+        <button type="button" class="btn-apply-params" data-apply-sid="${sid}">${t("applyToManual")}</button>
+      </div>`;
+    })
+    .join("");
+
+  document.querySelectorAll("[data-apply-sid]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const sid = btn.getAttribute("data-apply-sid");
+      const bp = data.strategies[sid]?.best_params;
+      applyManualParams(bp);
     });
   });
+
+  renderTuneHistoryTable();
+}
+
+function populateTuneHistoryFilters(data) {
+  const sel = document.getElementById("thFilterStrategy");
+  const opts = Object.values(data.strategies).map(
+    (s) => `<option value="${s.strategy_id}">${stratDisplayName(s.strategy_id, s.name)}</option>`
+  );
+  sel.innerHTML = `<option value="">${t("optAllStrategies")}</option>${opts.join("")}`;
+}
+
+function renderTuneHistoryTable() {
+  if (!lastPayload) return;
+  const rows = lastPayload.tune_history || [];
+  const sFilter = document.getElementById("thFilterStrategy").value;
+  const q = document.getElementById("thFilterSearch").value.toLowerCase().trim();
+
+  let filtered = rows.filter((r) => {
+    if (sFilter && r.strategy_id !== sFilter) return false;
+    if (!q) return true;
+    const blob = `${r.combination_id} ${r.main_wick_mult} ${r.opp_wick_max} ${r.slope_bars} ${r.max_trigger_wait_bars}`.toLowerCase();
+    return blob.includes(q);
+  });
+
+  filtered = filtered.slice().sort((a, b) => {
+    const va = a[thSortCol];
+    const vb = b[thSortCol];
+    if (typeof va === "string" && typeof vb === "string") {
+      return thSortDir === "asc" ? va.localeCompare(vb) : vb.localeCompare(va);
+    }
+    return thSortDir === "asc" ? (va ?? 0) - (vb ?? 0) : (vb ?? 0) - (va ?? 0);
+  });
+
+  document.getElementById("tuneHistoryCount").textContent = `${filtered.length} / ${rows.length}`;
+  document.querySelector("#tuneHistoryTable tbody").innerHTML = filtered
+    .slice(0, 500)
+    .map((r) => {
+      const dName = stratDisplayName(r.strategy_id, r.strategy_name);
+      const netCls = r.net_profit_r >= 0 ? "win-txt" : "loss-txt";
+      const expCls = r.expectancy_r >= 0 ? "win-txt" : "loss-txt";
+      return `<tr>
+        <td class="num-cell">#${r.combination_id}</td>
+        <td>${strategyBadgeHtml(dName, r.strategy_color)}</td>
+        <td class="num-cell">${r.main_wick_mult}</td>
+        <td class="num-cell">${r.opp_wick_max}</td>
+        <td class="num-cell">${r.slope_bars}</td>
+        <td class="num-cell">${r.max_trigger_wait_bars}</td>
+        <td class="num-cell"><b>${r.optimal_rr}R</b></td>
+        <td class="num-cell">${r.trades_count}</td>
+        <td class="num-cell">${r.win_rate_pct}%</td>
+        <td class="num-cell">${r.avg_max_rr}R</td>
+        <td class="${expCls}">${r.expectancy_r >= 0 ? "+" : ""}${r.expectancy_r}R</td>
+        <td class="${netCls}">${r.net_profit_r >= 0 ? "+" : ""}${r.net_profit_r}R</td>
+      </tr>`;
+    })
+    .join("");
 }
 
 function populateTradeSetupFilter(data) {
@@ -869,267 +908,6 @@ function populateTradeSetupFilter(data) {
     (s) => `<option value="${s.strategy_id}">${stratDisplayName(s.strategy_id, s.name)}</option>`
   );
   sel.innerHTML = `<option value="">${t("optAllStrategies")}</option>${opts.join("")}`;
-}
-
-function renderFilteredViews(data) {
-  const leaderboard = data.optimization_summary?.leaderboard || [];
-  const filteredBoard =
-    activeStrategyFilter === "all"
-      ? leaderboard
-      : leaderboard.filter((e) => e.strategy_id === activeStrategyFilter);
-  const activeKeys = filteredBoard.map((e) => e.strategy_id);
-
-  // 1. Leaderboard Table & Bar Charts
-  document.querySelector("#setupTable tbody").innerHTML = filteredBoard
-    .map((r) => {
-      const dName = stratDisplayName(r.strategy_id, r.name);
-      return `<tr>
-        <td><span class="rank-tag ${r.rank === 1 ? "top" : ""}">#${r.rank}</span></td>
-        <td>${strategyBadgeHtml(dName, r.color)}</td>
-        <td class="num-cell">${r.total_setups}</td>
-        <td class="num-cell">${r.canceled_sl_breached ?? 0}</td>
-        <td class="num-cell">${r.trigger_fill_rate_pct}%</td>
-        <td class="num-cell">${r.total_trades}</td>
-        <td class="num-cell"><b>${r.rr_target}R</b></td>
-        <td class="num-cell">${r.win_rate_pct}%</td>
-        <td class="num-cell">${r.avg_max_rr}R</td>
-        <td class="num-cell">${r.median_max_rr}R</td>
-        <td class="${r.expectancy_r >= 0 ? "win-txt" : "loss-txt"}">${r.expectancy_r >= 0 ? "+" : ""}${r.expectancy_r}R</td>
-        <td class="num-cell">${r.profit_factor}</td>
-        <td class="${r.net_r_total >= 0 ? "win-txt" : "loss-txt"}">${r.net_r_total >= 0 ? "+" : ""}${r.net_r_total}R</td>
-      </tr>`;
-    })
-    .join("");
-
-  Plotly.newPlot(
-    "setupBarChart",
-    [
-      {
-        name: t("thAvgMaxRR"),
-        x: activeKeys.map((k) => stratDisplayName(k, data.strategies[k].name)),
-        y: activeKeys.map((k) => data.strategies[k].metrics.avg_max_rr),
-        type: "bar",
-        marker: { color: "#3b82f6" },
-      },
-      {
-        name: t("thOptRR"),
-        x: activeKeys.map((k) => stratDisplayName(k, data.strategies[k].name)),
-        y: activeKeys.map((k) => data.strategies[k].metrics.rr_target),
-        type: "bar",
-        marker: { color: "#10b981" },
-      },
-    ],
-    { ...DARK_LAYOUT, barmode: "group", title: t("chartAvgVsOpt") },
-    { responsive: true }
-  );
-
-  Plotly.newPlot(
-    "setupExpChart",
-    [
-      {
-        x: activeKeys.map((k) => stratDisplayName(k, data.strategies[k].name)),
-        y: activeKeys.map((k) => data.strategies[k].metrics.expectancy_r),
-        type: "bar",
-        marker: { color: activeKeys.map((k) => data.strategies[k].color) },
-      },
-    ],
-    { ...DARK_LAYOUT, title: t("chartExpPerStrat") },
-    { responsive: true }
-  );
-
-  // 2. Fixed Numeric Histogram Bins
-  const binLabels = data.mfe_bin_labels;
-  const histTraces = activeKeys.map((k) => ({
-    name: stratDisplayName(k, data.strategies[k].name),
-    x: binLabels,
-    y: data.strategies[k].mfe_bins.counts,
-    type: "bar",
-    marker: { color: data.strategies[k].color },
-  }));
-  Plotly.newPlot(
-    "mfeHistChart",
-    histTraces,
-    {
-      ...DARK_LAYOUT,
-      barmode: activeKeys.length > 1 ? "group" : "stack",
-      title: t("chartMfeDist"),
-      xaxis: {
-        ...DARK_LAYOUT.xaxis,
-        type: "category",
-        categoryorder: "array",
-        categoryarray: binLabels,
-        title: t("chartMfeBucket"),
-      },
-      yaxis: { ...DARK_LAYOUT.yaxis, title: t("chartTrades") },
-    },
-    { responsive: true }
-  );
-
-  const winTraces = activeKeys.map((k) => ({
-    name: stratDisplayName(k, data.strategies[k].name),
-    x: data.strategies[k].rr_curve.rr,
-    y: data.strategies[k].rr_curve.win_rate,
-    mode: "lines",
-    line: { color: data.strategies[k].color, width: 2.5 },
-  }));
-  Plotly.newPlot(
-    "rrWinChart",
-    winTraces,
-    { ...DARK_LAYOUT, title: t("chartWinVsRR") },
-    { responsive: true }
-  );
-
-  const expTraces = activeKeys.map((k) => ({
-    name: stratDisplayName(k, data.strategies[k].name),
-    x: data.strategies[k].rr_curve.rr,
-    y: data.strategies[k].rr_curve.expectancy,
-    mode: "lines",
-    line: { color: data.strategies[k].color, width: 2.5 },
-  }));
-  Plotly.newPlot(
-    "rrExpChart",
-    expTraces,
-    { ...DARK_LAYOUT, title: t("chartExpVsRR") },
-    { responsive: true }
-  );
-
-  // 3. Heatmap & Equity Curves
-  const aggMap = new Map();
-  activeKeys.forEach((k) => {
-    (data.strategies[k].chart_matrix || []).forEach((row) => {
-      const id = `${row.symbol}||${row.timeframe}`;
-      aggMap.set(id, (aggMap.get(id) || 0) + row.net_r_total);
-    });
-  });
-  const syms = Array.from(new Set(Array.from(aggMap.keys()).map((x) => x.split("||")[0]))).sort();
-  const tfs = Array.from(new Set(Array.from(aggMap.keys()).map((x) => x.split("||")[1])));
-  const z = syms.map((s) => tfs.map((tf) => Number((aggMap.get(`${s}||${tf}`) || 0).toFixed(2))));
-
-  Plotly.newPlot(
-    "heatmapChart",
-    [{ z, x: tfs, y: syms, type: "heatmap", colorscale: "RdYlGn", zmid: 0 }],
-    {
-      ...DARK_LAYOUT,
-      title:
-        activeStrategyFilter === "all"
-          ? t("chartHeatmapAll")
-          : `${stratDisplayName(activeStrategyFilter, data.strategies[activeStrategyFilter].name)} — ${t("chartHeatmapSingle")}`,
-    },
-    { responsive: true }
-  );
-
-  let eqTraces = [];
-  if (activeStrategyFilter === "all") {
-    eqTraces = activeKeys.flatMap((k) => {
-      const rawTrace = data.strategies[k].equity_traces[0];
-      if (!rawTrace) return [];
-      return [
-        {
-          name: stratDisplayName(k, data.strategies[k].name),
-          x: rawTrace.x,
-          y: rawTrace.y,
-          mode: "lines",
-          line: { width: 2.2, color: data.strategies[k].color },
-        },
-      ];
-    });
-  } else {
-    eqTraces = data.strategies[activeStrategyFilter].equity_traces.map((tr, idx) => ({
-      name: tr.name,
-      x: tr.x,
-      y: tr.y,
-      mode: "lines",
-      line: { width: 2.4, color: idx === 0 ? "#3b82f6" : "#10b981" },
-    }));
-  }
-
-  Plotly.newPlot(
-    "equityChart",
-    eqTraces,
-    {
-      ...DARK_LAYOUT,
-      title:
-        activeStrategyFilter === "all"
-          ? t("chartEquityAll")
-          : `${stratDisplayName(activeStrategyFilter, data.strategies[activeStrategyFilter].name)} — ${t("chartEquitySingle")}`,
-    },
-    { responsive: true }
-  );
-
-  // 4. Independent ML Insights
-  const mlRows = [];
-  const mlTitleParts = [];
-  let featImpData = { features: [], scores: [] };
-
-  activeKeys.forEach((k) => {
-    const strat = data.strategies[k];
-    const ml = strat.ml;
-    if (!ml) return;
-    mlTitleParts.push(`${stratDisplayName(k, strat.name)} AUC=${ml.auc} (MAE=${ml.reg_mae}R)`);
-    ml.comparison.forEach((r) => {
-      mlRows.push({ sid: k, stratName: stratDisplayName(k, strat.name), stratColor: strat.color, ...r });
-    });
-    if (activeStrategyFilter !== "all" || featImpData.features.length === 0) {
-      featImpData = ml.feature_importances;
-    }
-  });
-
-  document.getElementById("mlTitle").textContent =
-    mlTitleParts.length > 0
-      ? `${t("mlTitleDefault")} (${mlTitleParts.join(" • ")})`
-      : t("mlTitleDefault");
-
-  document.querySelector("#mlTable tbody").innerHTML = mlRows
-    .map(
-      (r) => `<tr>
-      <td>${strategyBadgeHtml(r.stratName, r.stratColor)} <span style="color:var(--text-secondary);margin-inline-start:6px;">${r.strategy}</span></td>
-      <td class="num-cell">${r.total_trades}</td>
-      <td class="num-cell">${r.win_rate_pct}%</td>
-      <td class="num-cell">${r.avg_max_rr}R</td>
-      <td class="${r.expectancy_r >= 0 ? "win-txt" : "loss-txt"}">${r.expectancy_r >= 0 ? "+" : ""}${r.expectancy_r}R</td>
-      <td class="num-cell">${r.profit_factor}</td>
-      <td class="num-cell">${r.max_drawdown_pct}%</td>
-      <td class="${r.net_r_total >= 0 ? "win-txt" : "loss-txt"}">${r.net_r_total >= 0 ? "+" : ""}${r.net_r_total}R</td>
-      <td class="num-cell">${r.net_return_pct >= 0 ? "+" : ""}${r.net_return_pct}%</td>
-    </tr>`
-    )
-    .join("");
-
-  Plotly.newPlot(
-    "featImpChart",
-    [
-      {
-        x: featImpData.scores,
-        y: featImpData.features,
-        type: "bar",
-        orientation: "h",
-        marker: {
-          color:
-            activeStrategyFilter === "all"
-              ? "#3b82f6"
-              : data.strategies[activeStrategyFilter].color,
-        },
-      },
-    ],
-    {
-      ...DARK_LAYOUT,
-      margin: { t: 44, r: 20, b: 40, l: 170 },
-      title:
-        activeStrategyFilter === "all"
-          ? t("chartFeatImp")
-          : `${stratDisplayName(activeStrategyFilter, data.strategies[activeStrategyFilter].name)} — ${t("chartFeatImp")}`,
-    },
-    { responsive: true }
-  );
-
-  document.getElementById("filterSetup").value =
-    activeStrategyFilter === "all" ? "" : activeStrategyFilter;
-  const gmStratSel = document.getElementById("gmFilterStrategy");
-  if (gmStratSel) {
-    gmStratSel.value = activeStrategyFilter === "all" ? "" : activeStrategyFilter;
-  }
-  renderGranularMatrix();
-  renderTradeTable();
 }
 
 function populateGranularFilters(data) {
@@ -1216,25 +994,200 @@ function renderGranularMatrix() {
     .join("");
 }
 
-function downloadMatrixCSV() {
-  if (!lastFilteredMatrix.length) return;
-  const cols = [
-    "strategy_id", "strategy_name", "symbol", "timeframe",
-    "total_setups", "canceled_sl_breached", "triggered_trades", "fill_rate_pct",
-    "optimal_rr", "win_rate_pct", "avg_max_rr", "expectancy_r",
-    "profit_factor", "max_drawdown_r", "net_profit_r",
-  ];
-  const rows = [
-    cols.join(","),
-    ...lastFilteredMatrix.map((r) => cols.map((c) => JSON.stringify(r[c] ?? "")).join(",")),
-  ];
-  const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "granular_matrix.csv";
-  a.click();
-  URL.revokeObjectURL(url);
+function renderOverviewAndCharts(data) {
+  const leaderboard = data.optimization_summary?.leaderboard || [];
+  const activeKeys = leaderboard.map((e) => e.strategy_id);
+
+  renderGranularMatrix();
+
+  document.querySelector("#setupTable tbody").innerHTML = leaderboard
+    .map((r) => {
+      const dName = stratDisplayName(r.strategy_id, r.name);
+      return `<tr>
+        <td><span class="rank-tag ${r.rank === 1 ? "top" : ""}">#${r.rank}</span></td>
+        <td>${strategyBadgeHtml(dName, r.color)}</td>
+        <td class="num-cell">${r.total_setups}</td>
+        <td class="num-cell">${r.canceled_sl_breached ?? 0}</td>
+        <td class="num-cell">${r.trigger_fill_rate_pct}%</td>
+        <td class="num-cell">${r.total_trades}</td>
+        <td class="num-cell"><b>${r.rr_target}R</b></td>
+        <td class="num-cell">${r.win_rate_pct}%</td>
+        <td class="num-cell">${r.avg_max_rr}R</td>
+        <td class="num-cell">${r.median_max_rr}R</td>
+        <td class="${r.expectancy_r >= 0 ? "win-txt" : "loss-txt"}">${r.expectancy_r >= 0 ? "+" : ""}${r.expectancy_r}R</td>
+        <td class="num-cell">${r.profit_factor}</td>
+        <td class="${r.net_r_total >= 0 ? "win-txt" : "loss-txt"}">${r.net_r_total >= 0 ? "+" : ""}${r.net_r_total}R</td>
+      </tr>`;
+    })
+    .join("");
+
+  // Heatmap & Equity Curves
+  const aggMap = new Map();
+  activeKeys.forEach((k) => {
+    (data.strategies[k].chart_matrix || []).forEach((row) => {
+      const id = `${row.symbol}||${row.timeframe}`;
+      aggMap.set(id, (aggMap.get(id) || 0) + row.net_r_total);
+    });
+  });
+  const syms = Array.from(new Set(Array.from(aggMap.keys()).map((x) => x.split("||")[0]))).sort();
+  const tfs = Array.from(new Set(Array.from(aggMap.keys()).map((x) => x.split("||")[1])));
+  const z = syms.map((s) => tfs.map((tf) => Number((aggMap.get(`${s}||${tf}`) || 0).toFixed(2))));
+
+  Plotly.newPlot(
+    "heatmapChart",
+    [{ z, x: tfs, y: syms, type: "heatmap", colorscale: "RdYlGn", zmid: 0 }],
+    { ...DARK_LAYOUT, title: t("chartHeatmapAll") },
+    { responsive: true }
+  );
+
+  const eqTraces = activeKeys.flatMap((k) => {
+    const rawTrace = data.strategies[k].equity_traces[0];
+    if (!rawTrace) return [];
+    return [
+      {
+        name: stratDisplayName(k, data.strategies[k].name),
+        x: rawTrace.x,
+        y: rawTrace.y,
+        mode: "lines",
+        line: { width: 2, color: data.strategies[k].color },
+      },
+    ];
+  });
+  Plotly.newPlot(
+    "equityChart",
+    eqTraces,
+    { ...DARK_LAYOUT, title: t("chartEquityAll") },
+    { responsive: true }
+  );
+
+  // R:R & MFE Curves Tab
+  Plotly.newPlot(
+    "setupBarChart",
+    [
+      {
+        name: t("thAvgMaxRR"),
+        x: activeKeys.map((k) => stratDisplayName(k, data.strategies[k].name)),
+        y: activeKeys.map((k) => data.strategies[k].metrics.avg_max_rr),
+        type: "bar",
+        marker: { color: "#4f7df3" },
+      },
+      {
+        name: t("thOptRR"),
+        x: activeKeys.map((k) => stratDisplayName(k, data.strategies[k].name)),
+        y: activeKeys.map((k) => data.strategies[k].metrics.rr_target),
+        type: "bar",
+        marker: { color: "#34d399" },
+      },
+    ],
+    { ...DARK_LAYOUT, barmode: "group", title: t("chartAvgVsOpt") },
+    { responsive: true }
+  );
+
+  Plotly.newPlot(
+    "setupExpChart",
+    [
+      {
+        x: activeKeys.map((k) => stratDisplayName(k, data.strategies[k].name)),
+        y: activeKeys.map((k) => data.strategies[k].metrics.expectancy_r),
+        type: "bar",
+        marker: { color: activeKeys.map((k) => data.strategies[k].color) },
+      },
+    ],
+    { ...DARK_LAYOUT, title: t("chartExpPerStrat") },
+    { responsive: true }
+  );
+
+  const binLabels = data.mfe_bin_labels;
+  Plotly.newPlot(
+    "mfeHistChart",
+    activeKeys.map((k) => ({
+      name: stratDisplayName(k, data.strategies[k].name),
+      x: binLabels,
+      y: data.strategies[k].mfe_bins.counts,
+      type: "bar",
+      marker: { color: data.strategies[k].color },
+    })),
+    {
+      ...DARK_LAYOUT,
+      barmode: "group",
+      title: t("chartMfeDist"),
+      xaxis: { ...DARK_LAYOUT.xaxis, type: "category", categoryorder: "array", categoryarray: binLabels, title: t("chartMfeBucket") },
+      yaxis: { ...DARK_LAYOUT.yaxis, title: t("chartTrades") },
+    },
+    { responsive: true }
+  );
+
+  Plotly.newPlot(
+    "rrWinChart",
+    activeKeys.map((k) => ({
+      name: stratDisplayName(k, data.strategies[k].name),
+      x: data.strategies[k].rr_curve.rr,
+      y: data.strategies[k].rr_curve.win_rate,
+      mode: "lines",
+      line: { color: data.strategies[k].color, width: 2 },
+    })),
+    { ...DARK_LAYOUT, title: t("chartWinVsRR") },
+    { responsive: true }
+  );
+
+  Plotly.newPlot(
+    "rrExpChart",
+    activeKeys.map((k) => ({
+      name: stratDisplayName(k, data.strategies[k].name),
+      x: data.strategies[k].rr_curve.rr,
+      y: data.strategies[k].rr_curve.expectancy,
+      mode: "lines",
+      line: { color: data.strategies[k].color, width: 2 },
+    })),
+    { ...DARK_LAYOUT, title: t("chartExpVsRR") },
+    { responsive: true }
+  );
+
+  // ML Insights Tab
+  const mlRows = [];
+  const mlTitleParts = [];
+  let featImpData = { features: [], scores: [] };
+
+  activeKeys.forEach((k) => {
+    const strat = data.strategies[k];
+    const ml = strat.ml;
+    if (!ml) return;
+    mlTitleParts.push(`${stratDisplayName(k, strat.name)} AUC=${ml.auc} (MAE=${ml.reg_mae}R)`);
+    ml.comparison.forEach((r) => {
+      mlRows.push({ sid: k, stratName: stratDisplayName(k, strat.name), stratColor: strat.color, ...r });
+    });
+    if (featImpData.features.length === 0) {
+      featImpData = ml.feature_importances;
+    }
+  });
+
+  document.getElementById("mlTitle").textContent =
+    mlTitleParts.length > 0 ? `${t("mlTitleDefault")} (${mlTitleParts.join(" • ")})` : t("mlTitleDefault");
+
+  document.querySelector("#mlTable tbody").innerHTML = mlRows
+    .map(
+      (r) => `<tr>
+      <td>${strategyBadgeHtml(r.stratName, r.stratColor)} <span style="color:var(--text-secondary);margin-inline-start:6px;">${r.strategy}</span></td>
+      <td class="num-cell">${r.total_trades}</td>
+      <td class="num-cell">${r.win_rate_pct}%</td>
+      <td class="num-cell">${r.avg_max_rr}R</td>
+      <td class="${r.expectancy_r >= 0 ? "win-txt" : "loss-txt"}">${r.expectancy_r >= 0 ? "+" : ""}${r.expectancy_r}R</td>
+      <td class="num-cell">${r.profit_factor}</td>
+      <td class="num-cell">${r.max_drawdown_pct}%</td>
+      <td class="${r.net_r_total >= 0 ? "win-txt" : "loss-txt"}">${r.net_r_total >= 0 ? "+" : ""}${r.net_r_total}R</td>
+      <td class="num-cell">${r.net_return_pct >= 0 ? "+" : ""}${r.net_return_pct}%</td>
+    </tr>`
+    )
+    .join("");
+
+  Plotly.newPlot(
+    "featImpChart",
+    [{ x: featImpData.scores, y: featImpData.features, type: "bar", orientation: "h", marker: { color: "#4f7df3" } }],
+    { ...DARK_LAYOUT, margin: { t: 44, r: 20, b: 40, l: 170 }, title: t("chartFeatImp") },
+    { responsive: true }
+  );
+
+  renderTradeTable();
 }
 
 function renderTradeTable() {
@@ -1267,26 +1220,39 @@ function renderTradeTable() {
     .join("");
 }
 
-function downloadCSV() {
-  if (!lastTradeLog.length) return;
-  const rowsToExport =
-    activeStrategyFilter === "all"
-      ? lastTradeLog
-      : lastTradeLog.filter((r) => r.strategy_id === activeStrategyFilter);
-  if (!rowsToExport.length) return;
-  const headers = Object.keys(rowsToExport[0]);
+function downloadMatrixCSV() {
+  if (!lastFilteredMatrix.length) return;
+  const cols = [
+    "strategy_id", "strategy_name", "symbol", "timeframe",
+    "total_setups", "canceled_sl_breached", "triggered_trades", "fill_rate_pct",
+    "optimal_rr", "win_rate_pct", "avg_max_rr", "expectancy_r",
+    "profit_factor", "max_drawdown_r", "net_profit_r",
+  ];
   const rows = [
-    headers.join(","),
-    ...rowsToExport.map((r) => headers.map((h) => JSON.stringify(r[h] ?? "")).join(",")),
+    cols.join(","),
+    ...lastFilteredMatrix.map((r) => cols.map((c) => JSON.stringify(r[c] ?? "")).join(",")),
   ];
   const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download =
-    activeStrategyFilter === "all"
-      ? "trades_report.csv"
-      : `trades_${activeStrategyFilter}.csv`;
+  a.download = "granular_matrix.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function downloadCSV() {
+  if (!lastTradeLog.length) return;
+  const headers = Object.keys(lastTradeLog[0]);
+  const rows = [
+    headers.join(","),
+    ...lastTradeLog.map((r) => headers.map((h) => JSON.stringify(r[h] ?? "")).join(",")),
+  ];
+  const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "trades_report.csv";
   a.click();
   URL.revokeObjectURL(url);
 }

@@ -186,6 +186,7 @@ def _execute_pipeline_core(
 
     bt_cfg = BacktestConfig(fee_rate=fee_rate)
     best_params_by_strategy: dict[str, dict[str, Any]] | None = None
+    tune_history: list[dict[str, Any]] = []
 
     # 2. Optional Advanced Auto-Tune Parameter Search
     if auto_tune:
@@ -207,7 +208,7 @@ def _execute_pipeline_core(
                 f"بهینه‌سازی خودکار پارامترها ({done} از {total} ترکیب)...",
             )
 
-        best_params_by_strategy, _ = auto_tune_strategies(
+        best_params_by_strategy, _, tune_history = auto_tune_strategies(
             raw_charts=raw_charts,
             strategies=selected_strategies,
             base_params_by_strategy=params_by_strategy,
@@ -464,6 +465,7 @@ def _execute_pipeline_core(
         "strategies": strategies_payload,
         "optimization_summary": optimization_summary,
         "granular_matrix": granular_matrix,
+        "tune_history": tune_history,
         "auto_tuned": auto_tune,
         "mfe_bin_labels": MFE_BIN_LABELS,
         "trade_log": trade_log,
